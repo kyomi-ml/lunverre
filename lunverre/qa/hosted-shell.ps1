@@ -22,7 +22,7 @@ public static class LunverreTestWindow {
             if(id!=target || !IsWindowVisible(h)) return true;
             StringBuilder title=new StringBuilder(160),cls=new StringBuilder(160);
             GetWindowText(h,title,160);GetClassName(h,cls,160);
-            if(title.ToString()=="Lunverre" && ((cls.ToString()=="#32770")==prompt)){result=h;return false;}
+            if(title.ToString()=="Lunverre" && (prompt?cls.ToString()=="#32770":cls.ToString().StartsWith("WindowsForms10."))){result=h;return false;}
             return true;
         },IntPtr.Zero);
         return result;
@@ -59,10 +59,14 @@ $p=Start-Process $exe -PassThru -WindowStyle Hidden
 try{
   $instance=Wait-LunverreServer
   $window=Wait-LunverreWindow $p $false
-  Start-Sleep -Seconds 8
+  $homeDir=Join-Path $env:LOCALAPPDATA 'Lunverre'
+  Start-Sleep -Seconds 18
+  if([LunverreTestWindow]::Find($p.Id,$true) -ne [IntPtr]::Zero){throw 'Unexpected modal at regular launch'}
+  $renderers=@(Get-Process msedgewebview2 -ErrorAction SilentlyContinue).Count
+  Write-Output "WebView2 processes $renderers, shell $([bool](Get-Process explorer -ErrorAction SilentlyContinue))"
   if(![LunverreTestWindow]::PostMessage($window,16,0,0)){throw 'Close notification failed'}
   Start-Sleep -Seconds 10
-  if($p.HasExited -or [LunverreTestWindow]::IsWindowVisible($window)){throw 'Tray failed'}
+  if($p.HasExited -or [LunverreTestWindow]::IsWindowVisible($window)){throw "Tray failed. Exit=$($p.HasExited) Visible=$([LunverreTestWindow]::IsWindowVisible($window)) Bounds=$(Test-Path "$homeDir/window.txt") Hint=$(Test-Path "$homeDir/tray-hint") Modal=$([LunverreTestWindow]::Find($p.Id,$true))"}
   $created=[LunverreTestWindow]::RegisterWindowMessage('TaskbarCreated')
   [void][LunverreTestWindow]::PostMessage($window,$created,0,0)
   $next=Start-Process $exe -PassThru -WindowStyle Hidden
