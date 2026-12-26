@@ -1,0 +1,54 @@
+{
+  "name": "lunverre",
+  "version": "3.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Lunverre — local Windows catalog, price history and personal archive",
+  "engines": {
+    "node": ">=24.22.0 <25"
+  },
+  "scripts": {
+    "build": "tsc -p lunverre && vite build --config lunverre/vite.config.js",
+    "start": "node lunverre/server/index.js",
+    "test": "node --test",
+    "qa:web": "node lunverre/qa/flow.mjs && node lunverre/qa/interaction.mjs && node lunverre/qa/continuity.mjs && node lunverre/qa/resilience.mjs && node lunverre/qa/scale.mjs",
+    "qa:desktop": "node lunverre/qa/packaged.mjs",
+    "qa:bench": "node lunverre/qa/bench.mjs",
+    "qa:screens": "node lunverre/qa/screens.mjs screens 1330 --stress",
+    "build:windows": "npm run build && pwsh -NoProfile -File lunverre/windows/build.ps1",
+    "lint": "tsc -p lunverre && eslint \"lunverre/server/**/*.js\" lunverre/shared.js \"lunverre/qa/**/*.mjs\" \"src/**/*.js\" \"test/**/*.js\" eslint.config.js",
+    "format:check": "prettier --check \"lunverre/web/**/*.{tsx,css,html}\" \"lunverre/server/**/*.js\" \"lunverre/qa/**/*.mjs\" lunverre/shared.js \"src/**/*.js\" \"test/**/*.js\" \"*.json\" eslint.config.js",
+    "check": "npm run lint && npm run format:check && npm test && npm run build"
+  },
+  "dependencies": {
+    "@ui-sdk/core": "^0.1.0-beta.13",
+    "@ui-sdk/react": "^0.1.0-beta.13",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@playwright/test": "^1.66.1",
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "eslint": "^10.17.0",
+    "globals": "^17.15.1",
+    "lucide-react": "^0.577.0",
+    "prettier": "^3.10.3",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^5.9.3",
+    "vite": "^8.4.4"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/kyomi-ml/lunverre.git"
+  },
+  "homepage": "https://github.com/kyomi-ml/lunverre#readme",
+  "bugs": {
+    "url": "https://github.com/kyomi-ml/lunverre/issues"
+  },
+  "author": "Kyomi"
+}
