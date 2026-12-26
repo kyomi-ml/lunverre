@@ -1,0 +1,36 @@
+[![Lunverre for Windows](media/cover.png)](https://github.com/kyomi-ml/lunverre/releases/download/v3.0.0/Lunverre-3.0.0-Preview.mp4)
+
+# Lunverre 3.0.0
+
+A private Windows catalog for things you're comparing. Enter a price, note what's included, set a target and compare three options side by side. Prices come from your own entries. No account or online marketplace connection is required.
+
+**[Download portable EXE](https://github.com/kyomi-ml/lunverre/releases/download/v3.0.0/Lunverre-3.0.0-Portable.exe)** · **[Download MSI](https://github.com/kyomi-ml/lunverre/releases/download/v3.0.0/Lunverre-3.0.0-x64.msi)** · [32-second film with sound](https://github.com/kyomi-ml/lunverre/releases/download/v3.0.0/Lunverre-3.0.0-Preview.mp4) · [Русский](README.md)
+
+> [!IMPORTANT]
+> The per-user MSI replaces NFA Hub 2.5.0. Only selected local data carries over. Online integrations and external transactions are unavailable. Back up the entire old profile and its key first. Both packages use a local signing certificate, so Windows may report an unknown publisher. Check the [SHA-256 list](https://github.com/kyomi-ml/lunverre/releases/download/v3.0.0/Lunverre-SHA256SUMS.txt) before running them.
+
+[![Product tour with sample camera data](media/tour.gif)](https://github.com/kyomi-ml/lunverre/releases/download/v3.0.0/Lunverre-3.0.0-Preview.mp4)
+
+## Start a collection
+
+1. Launch the x64 EXE or install the MSI. If Microsoft WebView2 is missing, choose installation with internet access or use your browser. Select English at first launch.
+2. Add an entry in Overview. Enable watching and enter a target. Update the price manually when it changes. Crossing the target creates a local event.
+3. Open Catalog to compare items. Use **Ctrl+K** for search, the arrow keys to select and Enter to open. Customize Overview to reorder widgets and pin up to six actions.
+4. Keep receipts and notes in Orders. Open Analytics to explore recent activity. Closing the window hides it in the tray. Use the tray menu to quit completely.
+
+## Storage and recovery
+
+Both packages normally share `%LOCALAPPDATA%\NFAHub\data`. The portable program extracts its runtime under AppData. To try the app separately, quit all instances and run these commands from the download folder in a fresh PowerShell window.
+
+```powershell
+$env:LUNVERRE_DATA = Join-Path $env:LOCALAPPDATA 'Lunverre\Trial'
+& .\Lunverre-3.0.0-Portable.exe
+```
+
+Create a backup in System. The live SQLite database and exported JSON are readable on disk. Encrypted backups rely on the current Windows user and a separate key. Keep the profile and keys private. Restoring an old backup replaces current data with supported fields. There is no reverse sync to 2.5.0.
+
+## Development
+
+On Windows x64 with Node 24.22.0, PowerShell 7 and Chrome, run `npm ci`, `npm run check` and `npm run qa:web`. Use an isolated profile for `npm start`. Run `npm run build:windows` for the desktop binaries. The packaged runtime includes Node.
+
+[Guide and screenshots](docs/GUIDE.md) · [Installation](docs/INSTALL.md) · [Validation](docs/QA.md) · [Build guide](docs/DEVELOPMENT.md) · [Privacy](PRIVACY.md) · [Report a bug](https://github.com/kyomi-ml/lunverre/issues) · [MIT](LICENSE) · [Licenses](THIRD_PARTY_NOTICES.md)

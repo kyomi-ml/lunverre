@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="510" height="140" viewBox="0 0 510 140" role="img" aria-label="Скачать EXE">
+  <defs><linearGradient id="a" x2=".15" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#c6c7cb"/></linearGradient></defs>
+  <rect x="2" y="2" width="506" height="136" rx="33" fill="url(#a)" stroke="#999a9e" stroke-width="2"/>
+  <g fill="#121213" font-family="Segoe UI, Arial, sans-serif">
+    <g transform="translate(42 46)" fill="none" stroke="currentColor" color="#121213" stroke-linecap="round" stroke-linejoin="round" stroke-width="4"><path d="M24 2v31m-13-13 13 13 13-13M3 32v9q0 4 5 4h32q5 0 5-4v-9"/></g>
+    <text x="116" y="65" font-size="35" font-weight="600">Скачать EXE</text><text x="117" y="100" font-size="24" opacity=".8">Без установки  ·  36,8 МиБ</text>
+  </g>
+</svg>
