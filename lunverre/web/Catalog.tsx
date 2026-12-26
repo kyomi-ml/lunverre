@@ -19,7 +19,7 @@ import {
   X,
 } from 'lucide-react';
 import { useApp, useData, Dialog, MiniLine, api } from './core';
-import { relativePrice } from '../shared';
+import { relativePrice, filterNumbers, filterToggles, filterSorts } from '../shared';
 const num = (v: string) => (v.trim() === '' ? null : Number(v));
 function History({ id }: any) {
   const { t, when } = useApp();
@@ -167,11 +167,11 @@ export function Catalog({ section }: any) {
     return () => clearTimeout(id);
   }, [q]);
   const { wait, result: r } = useData(section + '?' + query.toString());
-  const sort = query.get('sort') || 'recent';
   const view = p.views[section];
   const watch = section === 'watchlist',
     matches = section === 'matches';
   const preset = p.presets[p.active];
+  const sort = query.get('sort') || (matches ? preset.sort || 'recent' : 'recent');
   const [undo, offer] = useState<any>(null);
   useEffect(() => {
     if (undo) {
@@ -266,6 +266,17 @@ export function Catalog({ section }: any) {
           <option value="recent">{t('Сначала новые', 'Recent')}</option>
           <option value="price">{t('По цене', 'Price')}</option>
           <option value="name">{t('По названию', 'Title')}</option>
+          {matches && (
+            <>
+              <option value="value">{t('По выгоде ₽/$1', 'Best ₽ per $1')}</option>
+              <option value="score">{t('По скорингу', 'By score')}</option>
+              <option value="balance_desc">{t('Больше баланс', 'Bigger balance')}</option>
+              <option value="level_desc">{t('Выше уровень', 'Higher level')}</option>
+              <option value="hours_desc">{t('Больше часов', 'More hours')}</option>
+              <option value="discount_desc">{t('Больше скидка', 'Bigger discount')}</option>
+              <option value="newest">{t('Новые лоты', 'Newest lots')}</option>
+            </>
+          )}
         </select>
         <select aria-label={t('Метки', 'Marks')} value={query.get('mark') || ''} onChange={(e) => update({ mark: e.target.value })}>
           <option value="">{t('Все метки', 'All marks')}</option>
@@ -541,6 +552,54 @@ export function Catalog({ section }: any) {
   );
 }
 
+const NFA_NUM_FIELDS: [string, string, string][] = [
+  ['minBalanceUsd', 'Баланс от, $', 'Min balance, $'],
+  ['maxBalanceUsd', 'Баланс до, $', 'Max balance, $'],
+  ['minRubPerUsd', 'Цена за $1 от', 'Min per $1'],
+  ['maxRubPerUsd', 'Цена за $1 до', 'Max per $1'],
+  ['hotRubPerUsd', '«Очень выгодно» от ₽/$1', 'Hot threshold ₽/$1'],
+  ['minLevel', 'Уровень от', 'Min level'],
+  ['maxLevel', 'Уровень до', 'Max level'],
+  ['minHours', 'Часов от', 'Min hours'],
+  ['maxHours', 'Часов до', 'Max hours'],
+  ['minGameCount', 'Игр от', 'Min games'],
+  ['maxGameCount', 'Игр до', 'Max games'],
+  ['minDiscount', 'Скидка от, %', 'Min discount, %'],
+  ['minOfflineDays', 'Офлайн от, дней', 'Offline at least, days'],
+  ['minInventoryValue', 'Инвентарь от, ₽', 'Min inventory, ₽'],
+  ['maxInventoryValue', 'Инвентарь до, ₽', 'Max inventory, ₽'],
+  ['minElo', 'CS2 Elo от', 'CS2 Elo from'],
+  ['minMedals', 'Медалей от', 'Min medals'],
+];
+const NFA_TOGGLES: [string, string, string][] = [
+  ['withBalance', 'Только с балансом', 'With balance only'],
+  ['noVac', 'Без VAC', 'No VAC'],
+  ['noCommunityBan', 'Без комм. бана', 'No community ban'],
+  ['noTradeBan', 'Без trade ban', 'No trade ban'],
+  ['noLimited', 'Без limited', 'No limited'],
+  ['cs2Prime', 'Только CS2 Prime', 'CS2 Prime only'],
+  ['hasKnife', 'Только с ножом', 'Has a knife'],
+  ['withInventory', 'Только с инвентарём', 'With inventory only'],
+];
+const NFA_LISTS: [string, string, string][] = [
+  ['wallets', 'Валюты баланса (через запятую)', 'Wallet currencies (comma separated)'],
+  ['country', 'Страны (коды через запятую)', 'Countries (codes, comma separated)'],
+  ['games', 'Игры включая (через запятую)', 'Games included (comma separated)'],
+  ['excludeGames', 'Игры исключая', 'Games excluded (comma separated)'],
+];
+const SORT_LABELS: Record<string, [string, string]> = {
+  recent: ['Сначала новые', 'Recent'],
+  value: ['По выгоде ₽/$1', 'Best ₽ per $1'],
+  score: ['По скорингу', 'By score'],
+  price_asc: ['Дешевле', 'Cheaper'],
+  price_desc: ['Дороже', 'More expensive'],
+  balance_desc: ['Больше баланс', 'Bigger balance'],
+  level_desc: ['Выше уровень', 'Higher level'],
+  hours_desc: ['Больше часов', 'More hours'],
+  discount_desc: ['Больше скидка', 'Bigger discount'],
+  newest: ['Новые лоты', 'Newest lots'],
+};
+
 export function Filters() {
   const { p, t, save, go } = useApp();
   const [d, set] = useState(() => {
@@ -563,8 +622,17 @@ export function Filters() {
     }
   }
   const [del, ask] = useState(false);
+  const toNum = (v: any) => (v === '' || v === null || v === undefined ? null : Number(v));
+  const item: any = { ...d, name: String(d.name ?? '').trim(), q: String(d.q ?? '') };
+  item.min = toNum(d.min);
+  item.max = toNum(d.max);
+  for (const k of filterNumbers) item[k] = toNum(d[k]);
+  const invalid =
+    !item.name ||
+    ['min', 'max', ...filterNumbers].some((k) => item[k] !== null && !(Number.isFinite(item[k]) && item[k] >= 0)) ||
+    (item.min !== null && item.max !== null && item.min > item.max);
   async function apply(add: boolean) {
-    const item = { ...d, min: num(String(d.min ?? '')), max: num(String(d.max ?? '')) };
+    if (invalid) return;
     if (
       await save({
         presets: add ? [...p.presets, item] : p.presets.map((x: any, i: number) => (i === p.active ? item : x)),
@@ -575,9 +643,7 @@ export function Filters() {
       go('matches');
     }
   }
-  const invalid =
-    !d.name.trim() || [d.min, d.max].some((x) => x != null && +x < 0) || (d.min !== '' && d.max !== '' && d.min != null && d.max != null && +d.min > +d.max);
-  const preview = useData('preview?' + new URLSearchParams({ q: d.q, min: d.min ?? '', max: d.max ?? '', limit: '1' }));
+  const preview = useData('preview?' + new URLSearchParams({ f: JSON.stringify(item), limit: '1' }));
   return (
     <div className="split presets">
       <section className="panel stack">
@@ -633,6 +699,67 @@ export function Filters() {
               />
             </label>
           ))}
+          <div className="wide">
+            <h3>{t('Деньги и выгода', 'Money and value')}</h3>
+          </div>
+          {NFA_NUM_FIELDS.slice(0, 5).map(([k, ru, en]: any) => (
+            <label key={k}>
+              {t(ru, en)}
+              <input type="number" step="any" min={0} value={d[k] ?? ''} onChange={(e) => set({ ...d, [k]: e.target.value })} />
+            </label>
+          ))}
+          <div className="wide">
+            <h3>{t('Аккаунт', 'Account')}</h3>
+          </div>
+          {NFA_NUM_FIELDS.slice(5).map(([k, ru, en]: any) => (
+            <label key={k}>
+              {t(ru, en)}
+              <input type="number" step="any" min={0} value={d[k] ?? ''} onChange={(e) => set({ ...d, [k]: e.target.value })} />
+            </label>
+          ))}
+          <div className="wide">
+            {NFA_TOGGLES.map(([k, ru, en]: any) => (
+              <label key={k}>
+                <input type="checkbox" checked={!!d[k]} onChange={(e) => set({ ...d, [k]: e.target.checked })} />
+                {t(ru, en)}
+              </label>
+            ))}
+          </div>
+          <label>
+            {t('Steam Guard', 'Steam Guard')}
+            <select value={d.guard || ''} onChange={(e) => set({ ...d, guard: e.target.value || null })}>
+              <option value="">{t('Любой', 'Any')}</option>
+              <option value="linked">{t('Привязан', 'Linked')}</option>
+              <option value="unlinked">{t('Не привязан', 'Unlinked')}</option>
+            </select>
+          </label>
+          <label>
+            {t('Есть способ оплаты', 'Payment method')}
+            <select
+              value={d.hasPayment === true ? 'yes' : d.hasPayment === false ? 'no' : 'any'}
+              onChange={(e) => set({ ...d, hasPayment: e.target.value === 'yes' ? true : e.target.value === 'no' ? false : null })}
+            >
+              <option value="any">{t('Не важно', 'Any')}</option>
+              <option value="yes">{t('Только с оплатой', 'With payment')}</option>
+              <option value="no">{t('Только без оплаты', 'Without payment')}</option>
+            </select>
+          </label>
+          {NFA_LISTS.map(([k, ru, en]: any) => (
+            <label key={k}>
+              {t(ru, en)}
+              <input maxLength={300} value={d[k] ?? ''} onChange={(e) => set({ ...d, [k]: e.target.value })} />
+            </label>
+          ))}
+          <label>
+            {t('Сортировка', 'Sort')}
+            <select value={d.sort || 'recent'} onChange={(e) => set({ ...d, sort: e.target.value })}>
+              {filterSorts.map((s: string) => (
+                <option key={s} value={s}>
+                  {t(SORT_LABELS[s][0], SORT_LABELS[s][1])}
+                </option>
+              ))}
+            </select>
+          </label>
           <div className="wrap wide">
             <button disabled={invalid} className="primary">
               {t('Применить', 'Apply')}

@@ -279,8 +279,8 @@ export function applyNfaCatalog(db, accounts, { now = Date.now(), baseUrl = nfaB
   const mapSet = db.prepare('INSERT INTO journal(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value');
   const entryGet = db.prepare('SELECT * FROM entries WHERE id=?');
   const mapByEntry = db.prepare("SELECT key FROM journal WHERE key LIKE 'nfa:%' AND value=?");
-  const insertEntry = db.prepare('INSERT INTO entries(title,folded,price,mark,watched,note,target,ts,version) VALUES(?,?,?,?,?,?,?,?,1)');
-  const updateEntry = db.prepare('UPDATE entries SET title=?,folded=?,price=?,ts=?,version=version+1 WHERE id=?');
+  const insertEntry = db.prepare('INSERT INTO entries(title,folded,price,mark,watched,note,target,ts,version,nfa) VALUES(?,?,?,?,?,?,?,?,1,?)');
+  const updateEntry = db.prepare('UPDATE entries SET title=?,folded=?,price=?,nfa=?,ts=?,version=version+1 WHERE id=?');
   const insertPrice = db.prepare('INSERT INTO prices VALUES(?,?,?)');
   const insertEvent = db.prepare('INSERT INTO events(kind,entity,ts) VALUES(?,?,?)');
   const seen = new Set();
@@ -293,6 +293,7 @@ export function applyNfaCatalog(db, accounts, { now = Date.now(), baseUrl = nfaB
     seen.add(id);
     const title = nfaTitle(a);
     const price = Number.isFinite(Number(a?.price)) ? Number(a.price) : null;
+    const nfaJson = JSON.stringify(a);
     let entry = null;
     const mapped = mapGet.get('nfa:' + id);
     if (mapped) entry = entryGet.get(Number(mapped.value)) || null;
@@ -301,7 +302,7 @@ export function applyNfaCatalog(db, accounts, { now = Date.now(), baseUrl = nfaB
       if (candidate && candidate.title === '#' + id && !mapByEntry.get(String(candidate.id))) entry = candidate;
     }
     if (!entry) {
-      const info = insertEntry.run(title, title.toLowerCase(), price, null, 0, nfaNote(a, baseUrl), null, now);
+      const info = insertEntry.run(title, title.toLowerCase(), price, null, 0, nfaNote(a, baseUrl), null, now, nfaJson);
       const entryId = Number(info.lastInsertRowid);
       mapSet.run('nfa:' + id, String(entryId));
       if (price !== null) insertPrice.run(entryId, now, price);
@@ -312,11 +313,12 @@ export function applyNfaCatalog(db, accounts, { now = Date.now(), baseUrl = nfaB
     const oldPrice = entry.price === null ? null : Number(entry.price);
     const titleChanged = entry.title !== title;
     const priceChanged = oldPrice !== price;
-    if (!titleChanged && !priceChanged) {
+    const nfaChanged = entry.nfa !== nfaJson;
+    if (!titleChanged && !priceChanged && !nfaChanged) {
       unchanged += 1;
       continue;
     }
-    updateEntry.run(title, title.toLowerCase(), price, now, entry.id);
+    updateEntry.run(title, title.toLowerCase(), price, nfaJson, now, entry.id);
     if (priceChanged) {
       insertPrice.run(entry.id, now, price);
       const hit = entry.watched && entry.target !== null && price !== null && price <= entry.target && oldPrice !== null && oldPrice > entry.target;
@@ -327,8 +329,58 @@ export function applyNfaCatalog(db, accounts, { now = Date.now(), baseUrl = nfaB
   return { added, updated, unchanged };
 }
 
-export async function scanNfa(db, { fetchImpl = fetch, baseUrl = nfaBaseUrl(), signal, log = () => {} } = {}) {
+export function readNfaRates(db) {
+  try {
+    const j = JSON.parse(db.prepare("SELECT value FROM journal WHERE key='nfa-rates'").get()?.value || 'null');
+    if (j && j.rates) return j.rates;
+  } catch {
+    /* ignore */
+  }
+  return { USD: 1, RUB: 80 };
+}
+
+export async function refreshNfaRates(db, { fetchImpl = fetch } = {}) {
+  let current;
+  try {
+    current = JSON.parse(db.prepare("SELECT value FROM journal WHERE key='nfa-rates'").get()?.value || 'null');
+  } catch {
+    current = null;
+  }
+  if (current?.rates && Date.now() - (current.fetchedAt || 0) < 12 * 3600 * 1000) return current.rates;
+  const urls = ['https://open.er-api.com/v6/latest/USD', 'https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/usd.json'];
+  let rates = null;
+  try {
+    const r = await fetchImpl(urls[0], { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(15000) });
+    const j = await r.json();
+    if (j?.result === 'success' && j?.rates) rates = { ...j.rates, USD: 1 };
+  } catch {
+    /* fallback below */
+  }
+  if (!rates) {
+    try {
+      const r = await fetchImpl(urls[1], { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(15000) });
+      const j = await r.json();
+      if (j?.usd) rates = { ...j.usd, USD: 1 };
+    } catch {
+      /* ignore */
+    }
+  }
+  if (!rates) return current?.rates || readNfaRates(db);
+  db.prepare("INSERT INTO journal(key,value) VALUES('nfa-rates',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(
+    JSON.stringify({ fetchedAt: Date.now(), rates })
+  );
+  return rates;
+}
+
+export async function scanNfa(db, { fetchImpl = fetch, baseUrl = nfaBaseUrl(), signal, log = () => {}, rates = null } = {}) {
   const started = Date.now();
+  if (!rates) {
+    try {
+      await refreshNfaRates(db, { fetchImpl });
+    } catch {
+      /* курсы не обязательны для самого скана */
+    }
+  }
   const fetched = await fetchNfaCatalog({ baseUrl, fetchImpl, signal, log });
   const summary = transaction(db, () => applyNfaCatalog(db, fetched.accounts, { baseUrl }));
   const result = {

@@ -1,4 +1,4 @@
-import { check, validPrefs } from '../shared.js';
+import { check, validPrefs, presetFromLegacy } from '../shared.js';
 import { transaction } from './profile.js';
 import { preferences } from './data.js';
 
@@ -156,7 +156,7 @@ export function previewImport(db, b) {
   if (legacy) {
     check(Array.isArray(b.presets) && b.presets.length);
     patch = {
-      presets: b.presets.map((x) => ({ name: x.name, q: x.filters?.q || '', min: x.filters?.minPrice ?? null, max: x.filters?.maxPrice ?? null })),
+      presets: b.presets.map((x) => presetFromLegacy(x.name, x.filters || {})),
       active: Math.max(
         0,
         b.presets.findIndex((x) => x.active)

@@ -97,7 +97,7 @@ export function archives(dir, db) {
             .prepare('PRAGMA prior.table_info(entries)')
             .all()
             .map((r) => r.name);
-          const fields = 'id,title,price,mark,watched,note,target,ts,version';
+          const fields = 'id,title,price,mark,watched,note,target,ts,version' + (columns.includes('nfa') ? ',nfa' : '');
           db.exec(
             'INSERT INTO main.entries(' + fields + ',folded) SELECT ' + fields + ',' + (columns.includes('folded') ? 'folded' : "''") + ' FROM prior.entries'
           );

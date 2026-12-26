@@ -37,6 +37,48 @@ export const defaults = {
   active: 0,
   welcome: true,
 };
+// Фильтры NFA-аккаунтов из NFA Hub 2.x, перенесённые в пресеты Lunverre.
+export const filterNumbers = [
+  'minBalanceUsd',
+  'maxBalanceUsd',
+  'minRubPerUsd',
+  'maxRubPerUsd',
+  'hotRubPerUsd',
+  'minLevel',
+  'maxLevel',
+  'minHours',
+  'maxHours',
+  'minGameCount',
+  'maxGameCount',
+  'minDiscount',
+  'minOfflineDays',
+  'minInventoryValue',
+  'maxInventoryValue',
+  'minElo',
+  'minMedals',
+];
+export const filterToggles = ['withBalance', 'noVac', 'noCommunityBan', 'noTradeBan', 'noLimited', 'cs2Prime', 'hasKnife', 'withInventory'];
+export const filterLists = ['country', 'wallets', 'games', 'excludeGames'];
+export const filterSorts = ['recent', 'value', 'score', 'price_asc', 'price_desc', 'balance_desc', 'level_desc', 'hours_desc', 'discount_desc', 'newest'];
+export function presetFromLegacy(name, f = {}) {
+  const num = (x) => (Number.isFinite(x) ? x : null);
+  return {
+    name: String(name || 'Пресет'),
+    q: String(f.q || ''),
+    min: num(f.minPrice),
+    max: num(f.maxPrice),
+    ...Object.fromEntries(filterNumbers.map((k) => [k, num(f[k])])),
+    ...Object.fromEntries(filterToggles.map((k) => [k, !!f[k]])),
+    guard: f.guard === 'linked' || f.guard === 'unlinked' ? f.guard : null,
+    hasPayment: f.hasPayment === true ? true : f.hasPayment === false ? false : null,
+    country: Array.isArray(f.country) ? f.country.join(', ') : String(f.country || ''),
+    wallets: Array.isArray(f.wallets) ? f.wallets.join(', ') : String(f.wallets || ''),
+    games: Array.isArray(f.games) ? f.games.join(', ') : String(f.games || ''),
+    excludeGames: Array.isArray(f.excludeGames) ? f.excludeGames.join(', ') : String(f.excludeGames || ''),
+    sort: filterSorts.includes(f.sort) ? f.sort : 'recent',
+  };
+}
+
 export function check(ok, code = 'invalid_input', status = 400) {
   if (!ok) throw Object.assign(new Error(code), { status, code });
 }
@@ -73,7 +115,8 @@ export function validPrefs(p) {
     return { label: s.label, q: s.q, sort: ['name', 'recent', 'price'].includes(s.sort) ? s.sort : 'recent' };
   });
   check(Array.isArray(v.presets) && v.presets.length > 0 && v.presets.length <= 1000 && Number.isInteger(v.active) && !!v.presets[v.active]);
-  v.presets = v.presets.map(({ name, q, min, max }) => {
+  v.presets = v.presets.map((preset) => {
+    const { name, q, min, max } = preset;
     check(
       typeof name === 'string' &&
         name.trim() &&
@@ -84,7 +127,28 @@ export function validPrefs(p) {
         (min === null || max === null || min <= max),
       'invalid_preset'
     );
-    return { name: name.trim(), q, min, max };
+    const out = { name: name.trim(), q, min, max };
+    for (const k of filterNumbers) {
+      const x = preset[k] === undefined ? null : preset[k];
+      check(x === null || (typeof x === 'number' && Number.isFinite(x) && x >= 0), 'invalid_preset');
+      out[k] = x;
+    }
+    for (const k of filterToggles) {
+      check(preset[k] === undefined || typeof preset[k] === 'boolean', 'invalid_preset');
+      out[k] = preset[k] === true;
+    }
+    check(preset.guard === undefined || preset.guard === null || ['linked', 'unlinked'].includes(preset.guard), 'invalid_preset');
+    out.guard = preset.guard || null;
+    check(preset.hasPayment === undefined || preset.hasPayment === null || typeof preset.hasPayment === 'boolean', 'invalid_preset');
+    out.hasPayment = preset.hasPayment === undefined ? null : preset.hasPayment;
+    for (const k of filterLists) {
+      const x = preset[k];
+      check(x === undefined || (typeof x === 'string' && x.length <= 300), 'invalid_preset');
+      out[k] = x ?? '';
+    }
+    check(preset.sort === undefined || filterSorts.includes(preset.sort), 'invalid_preset');
+    out.sort = preset.sort ?? 'recent';
+    return out;
   });
   return v;
 }

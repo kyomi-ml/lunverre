@@ -1,5 +1,7 @@
-import { check, validPrefs } from '../shared.js';
+import { check, validPrefs, filterSorts } from '../shared.js';
 import { transaction } from './profile.js';
+import { deriveNfa, matchesNfa, hasNfaFilters, medianPrice, medianRubPerUsd, sortRows } from './nfa-match.js';
+import { readNfaRates } from './nfa.js';
 export function preferences(db) {
   const { version, payload } = db.prepare('SELECT version,payload FROM settings WHERE id=1').get();
   return { version, prefs: validPrefs(JSON.parse(payload)) };
@@ -30,7 +32,74 @@ export function overview(db) {
     imported: !!db.prepare("SELECT 1 FROM journal WHERE key='legacy'").get(),
   };
 }
+function pageMatches(db, params, scope) {
+  const { q = '', mark = '' } = params;
+  const limit = Number(params.limit ?? 48);
+  const pageNo = Number(params.page ?? 1);
+  check(Number.isSafeInteger(limit) && limit > 0 && limit <= 120 && Number.isSafeInteger(pageNo) && pageNo >= 1 && pageNo <= 10000000 && q.length <= 200);
+  const { prefs } = preferences(db);
+  let f;
+  if (scope === 'preview') {
+    let draft = null;
+    try {
+      draft = JSON.parse(params.f || 'null');
+    } catch {
+      /* leave null */
+    }
+    check(draft && typeof draft === 'object' && !Array.isArray(draft), 'invalid_preset', 400);
+    f = validPrefs({ ...prefs, presets: [draft], active: 0 }).presets[0];
+  } else f = prefs.presets[prefs.active];
+  const sort = params.sort || f.sort || 'recent';
+  check(filterSorts.includes(sort), 'invalid_sort', 400);
+  const rates = readNfaRates(db);
+  const now = Date.now();
+  const all = db.prepare('SELECT id,title,price,mark,watched,note,target,ts,version,nfa FROM entries').all();
+  const ql = String(q).toLowerCase();
+  const found = [];
+  for (const r of all) {
+    if (mark) {
+      if (r.mark !== mark) continue;
+    } else if (r.mark === 'hidden') continue;
+    if (q && !r.title.toLowerCase().includes(ql) && String(r.id) !== String(q)) continue;
+    let raw = null;
+    if (r.nfa) {
+      try {
+        raw = JSON.parse(r.nfa);
+      } catch {
+        raw = null;
+      }
+    }
+    if (raw) {
+      if (!matchesNfa(raw, f, rates, now)) continue;
+      found.push({ r, raw, d: deriveNfa(raw, rates) });
+    } else {
+      if (hasNfaFilters(f)) continue;
+      if (f.q && !r.title.toLowerCase().includes(String(f.q).toLowerCase())) continue;
+      if (f.min !== null && !(r.price !== null && r.price >= f.min)) continue;
+      if (f.max !== null && !(r.price !== null && r.price <= f.max)) continue;
+      found.push({ r, raw: null, d: null });
+    }
+  }
+  const median = medianPrice(found.map((x) => x.r));
+  const sorted = sortRows(found, sort, medianRubPerUsd(found));
+  const total = sorted.length;
+  const pages = Math.max(1, Math.ceil(total / limit));
+  const pageIndex = Math.min(pageNo, pages);
+  const rows = sorted.slice((pageIndex - 1) * limit, pageIndex * limit).map(({ r }) => ({
+    id: r.id,
+    title: r.title,
+    price: r.price,
+    mark: r.mark,
+    watched: r.watched,
+    note: r.note,
+    target: r.target,
+    ts: r.ts,
+    version: r.version,
+  }));
+  return { rows, limit, total, pages, page: pageIndex, median };
+}
 export function page(db, params, scope) {
+  if (scope === 'matches' || scope === 'preview') return pageMatches(db, params, scope);
   const { q = '', sort = 'recent', mark = '' } = params,
     limit = Number(params.limit ?? 48),
     page = Number(params.page ?? 1);
@@ -40,23 +109,6 @@ export function page(db, params, scope) {
   const filters = [],
     values = [];
   if (scope === 'watchlist') filters.push('watched=1');
-  if (scope === 'matches' || scope === 'preview') {
-    const { prefs } = preferences(db),
-      f =
-        scope === 'preview' ? { min: params.min ? Number(params.min) : null, max: params.max ? Number(params.max) : null, q: '' } : prefs.presets[prefs.active];
-    if (f.min !== null) {
-      filters.push('price>=?');
-      values.push(f.min);
-    }
-    if (f.max !== null) {
-      filters.push('price<=?');
-      values.push(f.max);
-    }
-    if (f.q) {
-      filters.push('instr(folded,?)>0');
-      values.push(f.q.toLowerCase());
-    }
-  }
   if (q) {
     filters.push('(instr(folded,?)>0 OR CAST(id AS TEXT)=?)');
     values.push(q.toLowerCase(), q);
@@ -64,7 +116,7 @@ export function page(db, params, scope) {
   if (mark) {
     filters.push('mark=?');
     values.push(mark);
-  } else if (scope === 'matches' || scope === 'preview') filters.push("mark IS NOT 'hidden'");
+  }
   const from = ' FROM entries' + (filters.length ? ' WHERE ' + filters.join(' AND ') : '');
   const { total, priced } = db.prepare('SELECT count(*) total,count(price) priced' + from).get(...values);
   const pages = Math.max(1, Math.ceil(total / limit));

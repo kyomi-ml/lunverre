@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
-import { defaults, validPrefs, check } from '../shared.js';
+import { defaults, validPrefs, check, presetFromLegacy } from '../shared.js';
 
 export function resolveProfile(env = process.env) {
   const explicit = env.LUNVERRE_DATA;
@@ -49,7 +49,7 @@ export function reserve(dir) {
 }
 export const schema = `
  CREATE TABLE settings(id INTEGER PRIMARY KEY CHECK(id=1),version INTEGER NOT NULL,payload TEXT NOT NULL);
- CREATE TABLE entries(id INTEGER PRIMARY KEY,title TEXT NOT NULL,folded TEXT NOT NULL,price REAL,mark TEXT,watched INTEGER DEFAULT 0,note TEXT DEFAULT '',target REAL,ts INTEGER NOT NULL,version INTEGER DEFAULT 1);
+ CREATE TABLE entries(id INTEGER PRIMARY KEY,title TEXT NOT NULL,folded TEXT NOT NULL,price REAL,mark TEXT,watched INTEGER DEFAULT 0,note TEXT DEFAULT '',target REAL,ts INTEGER NOT NULL,version INTEGER DEFAULT 1,nfa TEXT);
  CREATE INDEX by_price ON entries(price,id);
  CREATE INDEX by_title ON entries(folded,id);
  CREATE INDEX recent_entries ON entries(ts DESC,id DESC);
@@ -63,7 +63,7 @@ export const schema = `
  CREATE INDEX records_kind ON records(kind,ts);
  CREATE TABLE files(id INTEGER PRIMARY KEY,ref TEXT,name TEXT,mime TEXT,bytes BLOB);
  CREATE TABLE journal(key TEXT PRIMARY KEY,value TEXT);
- PRAGMA user_version=3;
+ PRAGMA user_version=4;
 `;
 export function transaction(db, fn) {
   db.exec('BEGIN IMMEDIATE');
@@ -95,10 +95,7 @@ export function transfer(db, file, stage = () => {}) {
     for (const k of ['lang', 'snoozeUntil', 'quietHours', 'savedSearches']) if (Object.hasOwn(previous, k)) prefs[k] = previous[k];
     const presets = old.prepare('SELECT id,name,filters FROM presets WHERE user_id=? ORDER BY id').all(person.id);
     if (presets.length) {
-      prefs.presets = presets.map((p) => {
-        const f = JSON.parse(p.filters);
-        return { name: p.name, q: f.q || '', min: f.minPrice ?? null, max: f.maxPrice ?? null };
-      });
+      prefs.presets = presets.map((p) => presetFromLegacy(p.name, JSON.parse(p.filters)));
       prefs.active = Math.max(
         0,
         presets.findIndex((p) => p.id === person.active_preset_id)
@@ -176,10 +173,9 @@ export function transfer(db, file, stage = () => {}) {
   }
 }
 export function verify(db) {
+  const version = db.prepare('PRAGMA user_version').get().user_version;
   check(
-    db.prepare('PRAGMA user_version').get().user_version === 3 &&
-      db.prepare('PRAGMA quick_check').get().quick_check === 'ok' &&
-      !db.prepare('PRAGMA foreign_key_check').get(),
+    (version === 3 || version === 4) && db.prepare('PRAGMA quick_check').get().quick_check === 'ok' && !db.prepare('PRAGMA foreign_key_check').get(),
     'bad_archive'
   );
   validPrefs(JSON.parse(db.prepare('SELECT payload FROM settings WHERE id=1').get().payload));
@@ -195,6 +191,49 @@ function sourceStamp(file) {
     })
     .join('|');
 }
+// v3 → v4: колонка nfa (сырой JSON лота) и возврат полных фильтров из старого NFA Hub, если он ещё рядом.
+function migrateNfa(db, dir) {
+  transaction(db, () => {
+    if (
+      !db
+        .prepare('PRAGMA table_info(entries)')
+        .all()
+        .some((x) => x.name === 'nfa')
+    )
+      db.exec('ALTER TABLE entries ADD COLUMN nfa TEXT');
+    try {
+      const legacyFile = path.join(dir, 'nfa-hub.sqlite');
+      if (fs.existsSync(legacyFile)) {
+        const old = new DatabaseSync(legacyFile, { readOnly: true });
+        let legacy = [];
+        try {
+          legacy = old
+            .prepare('SELECT name, filters FROM presets')
+            .all()
+            .map((x) => ({ name: x.name, f: JSON.parse(x.filters || '{}') }));
+        } finally {
+          old.close();
+        }
+        const payload = JSON.parse(db.prepare('SELECT payload FROM settings WHERE id=1').get().payload);
+        let touched = false;
+        for (const pref of payload.presets || []) {
+          if (pref && pref.sort === undefined && pref.minBalanceUsd === undefined && pref.country === undefined) {
+            const hit = legacy.find((x) => x.name === pref.name);
+            if (hit) {
+              Object.assign(pref, presetFromLegacy(pref.name, hit.f));
+              touched = true;
+            }
+          }
+        }
+        if (touched) db.prepare('UPDATE settings SET payload=? WHERE id=1').run(JSON.stringify(payload));
+      }
+    } catch {
+      /* старый профиль может быть недоступен — не ломаем запуск */
+    }
+    db.exec('PRAGMA user_version=4');
+  });
+}
+
 export function openProfile(dir, options = {}) {
   const { stage = () => {}, space = fs.statfsSync } = options;
   fs.mkdirSync(dir, { recursive: true });
@@ -213,7 +252,7 @@ export function openProfile(dir, options = {}) {
     const temp = new DatabaseSync(draft);
     try {
       temp.exec('PRAGMA trusted_schema=OFF; PRAGMA synchronous=FULL;PRAGMA journal_mode=DELETE');
-      if (temp.prepare('PRAGMA user_version').get().user_version === 3) {
+      if ([3, 4].includes(temp.prepare('PRAGMA user_version').get().user_version)) {
         verify(temp);
         check(temp.prepare("SELECT 1 FROM journal WHERE key='initial-generation'").get(), 'unrecognized_staging');
         const previous = temp.prepare("SELECT value FROM journal WHERE key='initial-source'").get();
@@ -251,7 +290,8 @@ export function openProfile(dir, options = {}) {
   const db = new DatabaseSync(file);
   try {
     db.exec('PRAGMA trusted_schema=OFF; PRAGMA busy_timeout=2500');
-    check(db.prepare('pragma user_version').get().user_version === 3, 'unknown_schema');
+    const schemaVersion = db.prepare('pragma user_version').get().user_version;
+    check(schemaVersion === 3 || schemaVersion === 4, 'unknown_schema');
     verify(db);
     db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL');
     if (
@@ -261,13 +301,20 @@ export function openProfile(dir, options = {}) {
         .some((x) => x.name === 'folded')
     )
       transaction(db, () => {
-        check(db.prepare('PRAGMA user_version').get().user_version === 3, 'unknown_schema');
         db.exec(
           "ALTER TABLE entries ADD COLUMN folded TEXT NOT NULL DEFAULT '';CREATE INDEX by_title ON entries(folded,id);CREATE INDEX by_price ON entries(price,id)"
         );
         const stmt = db.prepare('UPDATE entries SET folded=? WHERE id=?');
         for (const r of db.prepare('SELECT id,title FROM entries').iterate()) stmt.run(r.title.toLowerCase(), r.id);
       });
+    if (schemaVersion === 3) migrateNfa(db, dir);
+    else if (
+      !db
+        .prepare('PRAGMA table_info(entries)')
+        .all()
+        .some((x) => x.name === 'nfa')
+    )
+      transaction(db, () => db.exec('ALTER TABLE entries ADD COLUMN nfa TEXT'));
     verify(db);
     stage('reopened');
     return db;
