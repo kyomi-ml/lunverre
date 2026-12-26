@@ -14,17 +14,14 @@ on:
 permissions:
   contents: read
 jobs:
-  windows:
+  fetch:
     if: github.ref == 'refs/heads/main'
     runs-on: windows-2025
-    timeout-minutes: 20
+    timeout-minutes: 5
+    # Draft releases require collaborator rights. This job does not execute repository code or downloaded binaries.
+    permissions:
+      contents: write
     steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: .nvmrc
       - name: Verify the exact submitted files
         env:
           GH_TOKEN: ${{ github.token }}
@@ -44,5 +41,27 @@ jobs:
             gh api "$base/assets/$($asset.id)" -H 'Accept: application/octet-stream' > "dist/$name"
             if($LASTEXITCODE -or (Get-FileHash "dist/$name").Hash -ne $files[$name]){throw "Digest mismatch for $name"}
           }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: signed-packages
+          path: dist/
+          retention-days: 1
+  windows:
+    needs: fetch
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - uses: actions/download-artifact@v4
+        with:
+          name: signed-packages
+          path: dist/
       - name: Clean install, uninstall, upgrade, data and shortcut tests
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
         run: ./lunverre/qa/windows-acceptance.ps1
