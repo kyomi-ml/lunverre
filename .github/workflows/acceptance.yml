@@ -65,3 +65,7 @@ jobs:
         env:
           RUNNER_ENVIRONMENT: ${{ runner.environment }}
         run: ./lunverre/qa/windows-acceptance.ps1
+      - name: Tray, second launch and unavailable WebView2
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: ./lunverre/qa/hosted-shell.ps1
