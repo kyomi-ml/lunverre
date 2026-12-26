@@ -9,6 +9,7 @@ import { archives } from './copies.js';
 import { check } from '../shared.js';
 import { overview, page, mutate, preferences } from './data.js';
 import { clearSecrets } from '../../src/secrets.js';
+import { scanNfa } from './nfa.js';
 
 const web = fileURLToPath(new URL('../dist/', import.meta.url));
 const types = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
@@ -50,13 +51,16 @@ export async function serve(dir, port = 0, options = {}) {
     revision = 1,
     origin,
     lastError = null;
+  let nfaScanning = false;
+  let nfaError = null;
+  const nfaIntervalMs = options.scan ? Math.max(1000, Number(options.nfaIntervalMs) || (Number(process.env.LUNVERRE_NFA_SCAN_INTERVAL_MIN) || 10) * 60000) : 0;
   const clients = new Set();
   function changed() {
     revision++;
     for (const c of clients) if (!c.write('id: ' + revision + '\ndata: ' + revision + '\n\n')) c.end();
   }
   async function exclusive(fn) {
-    check(!busy, 'busy', 409);
+    check(!busy && !nfaScanning, 'busy', 409);
     busy = true;
     try {
       const x = await fn();
@@ -68,6 +72,22 @@ export async function serve(dir, port = 0, options = {}) {
       throw e;
     } finally {
       busy = false;
+    }
+  }
+  const nfaAbort = new AbortController();
+  async function nfaScanNow() {
+    check(!nfaScanning, 'busy', 409);
+    nfaScanning = true;
+    try {
+      const result = await scanNfa(db, { fetchImpl: options.nfaFetch, signal: nfaAbort.signal, log: options.nfaLog || (() => {}) });
+      nfaError = null;
+      return result;
+    } catch (e) {
+      nfaError = e?.message || 'scan_failed';
+      throw e;
+    } finally {
+      nfaScanning = false;
+      changed();
     }
   }
   const app = http.createServer(async (req, res) => {
@@ -119,6 +139,21 @@ export async function serve(dir, port = 0, options = {}) {
           return;
         }
         if (p === '/api/me') return send({ ...overview(db), revision, busy, lastError });
+        if (p === '/api/nfa') {
+          let last = null;
+          try {
+            last = JSON.parse(db.prepare("SELECT value FROM journal WHERE key='nfa-scan'").get()?.value || 'null');
+          } catch {
+            last = null;
+          }
+          return send({
+            scanning: nfaScanning,
+            error: nfaError,
+            count: db.prepare("SELECT count(*) n FROM journal WHERE key LIKE 'nfa:%'").get().n,
+            intervalMinutes: nfaIntervalMs ? Math.round(nfaIntervalMs / 60000) : 0,
+            last,
+          });
+        }
         if (p === '/api/copies') return send(copies.list());
         if (p === '/api/settings')
           return send({
@@ -202,6 +237,11 @@ export async function serve(dir, port = 0, options = {}) {
           await exclusive(() => copies.restore(payload.name));
           return send({ ok: true });
         }
+        if (p === '/api/nfa') {
+          check(payload.action === 'scan', 'missing', 404);
+          check(!busy, 'busy', 409);
+          return send({ ok: true, ...(await nfaScanNow()) });
+        }
         const result = p === '/api/record' ? addRecord(db, payload) : p === '/api/order' ? orderEdit(db, payload) : mutate(db, p.slice(5), payload);
         changed();
         return send(result);
@@ -224,6 +264,7 @@ export async function serve(dir, port = 0, options = {}) {
       if (
         !closing &&
         !busy &&
+        !nfaScanning &&
         !preferences(db).prefs.paused &&
         preferences(db).prefs.autoBackup &&
         !copies.list().some((c) => c.name.startsWith('auto-') && Date.now() - c.ts < 86400000)
@@ -235,6 +276,18 @@ export async function serve(dir, port = 0, options = {}) {
   }
   const timer = setInterval(auto, 3600000),
     first = setTimeout(auto, 20000);
+  async function autoNfa() {
+    try {
+      if (closing || busy || nfaScanning || preferences(db).prefs.paused) return;
+      await nfaScanNow();
+    } catch {
+      /* ошибка уже в nfaError */
+    }
+  }
+  const nfaFirst = nfaIntervalMs ? setTimeout(autoNfa, 1500) : null;
+  const nfaTimer = nfaIntervalMs ? setInterval(autoNfa, nfaIntervalMs) : null;
+  nfaFirst?.unref?.();
+  nfaTimer?.unref?.();
   const server = {
     origin,
     token,
@@ -245,13 +298,16 @@ export async function serve(dir, port = 0, options = {}) {
       clearTimeout(first);
       clearInterval(timer);
       clearTimeout(stopAfter);
+      if (nfaFirst) clearTimeout(nfaFirst);
+      if (nfaTimer) clearInterval(nfaTimer);
+      nfaAbort.abort();
       closingTask = (async () => {
         for (const c of clients) c.end();
         await new Promise((resolve) => {
           app.close(resolve);
           app.closeIdleConnections();
         });
-        while (busy) await new Promise((r) => setTimeout(r, 50));
+        while (busy || nfaScanning) await new Promise((r) => setTimeout(r, 50));
         try {
           db.close();
         } finally {
@@ -277,6 +333,7 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
             }
           : null,
       stage: desktop ? (phase) => console.log('stage ' + phase) : undefined,
+      scan: process.env.LUNVERRE_NFA_SCAN !== '0',
     });
     if (desktop) {
       console.log(server.origin + '#' + server.token + ' ' + server.instance);

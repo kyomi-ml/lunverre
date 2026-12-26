@@ -2,12 +2,12 @@
 
 # Lunverre 3.0.0
 
-A private Windows catalog for things you're comparing. Enter a price, note what's included, set a target and compare three options side by side. Prices come from your own entries. No account or online marketplace connection is required.
+A private Windows catalog for things you're comparing. Enter a price, note what's included, set a target and compare three options side by side. Prices come from your own entries or the built-in nfaaccounts.com NFA account scanner. No account is required.
 
 **[Download portable EXE](https://github.com/kyomi-ml/lunverre/releases/download/v3.0.0/Lunverre-3.0.0-Portable.exe)** · **[Download MSI](https://github.com/kyomi-ml/lunverre/releases/download/v3.0.0/Lunverre-3.0.0-x64.msi)** · [32-second film with sound](https://github.com/kyomi-ml/lunverre/releases/download/v3.0.0/Lunverre-3.0.0-Preview.mp4) · [Русский](README.md)
 
 > [!IMPORTANT]
-> The per-user MSI replaces NFA Hub 2.5.0. Only selected local data carries over. Online integrations and external transactions are unavailable. Back up the entire old profile and its key first. Both packages use a local signing certificate, so Windows may report an unknown publisher. Check the [SHA-256 list](https://github.com/kyomi-ml/lunverre/releases/download/v3.0.0/Lunverre-SHA256SUMS.txt) before running them.
+> The per-user MSI replaces NFA Hub 2.5.0. Only selected local data carries over. The NFA account catalog scanner reads nfaaccounts.com; purchases and external transactions are unavailable. Back up the entire old profile and its key first. Both packages use a local signing certificate, so Windows may report an unknown publisher. Check the [SHA-256 list](https://github.com/kyomi-ml/lunverre/releases/download/v3.0.0/Lunverre-SHA256SUMS.txt) before running them.
 
 [![Product tour with sample camera data](media/tour.gif)](https://github.com/kyomi-ml/lunverre/releases/download/v3.0.0/Lunverre-3.0.0-Preview.mp4)
 
@@ -17,6 +17,10 @@ A private Windows catalog for things you're comparing. Enter a price, note what'
 2. Add an entry in Overview. Enable watching and enter a target. Update the price manually when it changes. Crossing the target creates a local event.
 3. Open Catalog to compare items. Use **Ctrl+K** for search, the arrow keys to select and Enter to open. Customize Overview to reorder widgets and pin up to six actions.
 4. Keep receipts and notes in Orders. Open Analytics to explore recent activity. Closing the window hides it in the tray. Use the tray menu to quit completely.
+
+### NFA account scanner
+
+Open System → the «NFA accounts» block → «Scan now». The scanner reads the public nfaaccounts.com catalog and adds entries to Catalog: `#id · persona`, price and a note with balance, level, hours, country, Steam Guard and flags. Re-scanning updates the price and its history while keeping your watches, targets, marks and notes. Auto-scan is on by default (every 10 minutes); `LUNVERRE_NFA_SCAN=0` disables it, `LUNVERRE_NFA_SCAN_INTERVAL_MIN` changes the interval, `NFA_BASE_URL` changes the source.
 
 ## Storage and recovery
 

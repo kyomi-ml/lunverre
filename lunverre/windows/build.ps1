@@ -37,7 +37,7 @@ try {
   Copy-Item src/archive.js,src/secrets.js,src/runtime.js "$stage\src"
   New-Item -ItemType Directory -Force "$stage\lunverre\server","$stage\lunverre\dist\assets" | Out-Null
   Copy-Item lunverre/package.json,lunverre/shared.js "$stage\lunverre"
-  foreach($module in @('copies','data','index','library','profile')){
+  foreach($module in @('copies','data','index','library','nfa','profile')){
     Copy-Item -LiteralPath "lunverre/server/$module.js" -Destination "$stage\lunverre\server"
   }
   Copy-Item lunverre/dist/index.html,lunverre/dist/mark.svg "$stage\lunverre\dist"

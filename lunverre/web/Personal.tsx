@@ -373,7 +373,8 @@ function size(n: number) {
 export function System() {
   const { t, data, run, when, busy, notify, setCompare } = useApp();
   const { result, wait } = useData('copies'),
-    { result: s, wait: status } = useData('stats');
+    { result: s, wait: status } = useData('stats'),
+    { result: scanner, wait: scannerWait } = useData('nfa');
   const [copy, set] = useState<any>(null),
     [clean, ask] = useState<any>(null);
   const names: any = { manual: t('Вручную', 'Manual'), auto: t('Автоматически', 'Automatic'), restore: t('До изменения', 'Before change') };
@@ -421,6 +422,60 @@ export function System() {
             </div>
           </>
         )}
+      </section>
+      <section className="panel">
+        <div className="row">
+          <h2>
+            <Globe2 />
+            {t('NFA-аккаунты', 'NFA accounts')}
+          </h2>
+          <button className="primary" disabled={busy || scanner?.scanning} onClick={() => run('nfa', { action: 'scan' })}>
+            <RefreshCw />
+            {scanner?.scanning ? t('Сканирую…', 'Scanning…') : t('Сканировать сейчас', 'Scan now')}
+          </button>
+        </div>
+        {scannerWait ||
+          (scanner && (
+            <>
+              <p>
+                {t(
+                  'Сканер забирает выдачу nfaaccounts.com в «Каталог»: название, цена и заметка с балансом и параметрами аккаунта.',
+                  'The scanner imports nfaaccounts.com listings into Catalog: title, price and a note with balance and account details.'
+                )}
+              </p>
+              <div className="wrap">
+                <span className="chip">
+                  {t('Аккаунтов', 'Accounts')} · {scanner.count}
+                </span>
+                <span className="chip">
+                  {t('Последний скан', 'Last scan')} · {when(scanner.last?.at)}
+                </span>
+                {scanner.last && (
+                  <span className="chip">
+                    +{scanner.last.added} · {t('обновлено', 'updated')} {scanner.last.updated}
+                  </span>
+                )}
+              </div>
+              <small>
+                {scanner.intervalMinutes
+                  ? t('Автоскан каждые ' + scanner.intervalMinutes + ' мин', 'Auto-scan every ' + scanner.intervalMinutes + ' min')
+                  : t('Автоскан выключен', 'Auto-scan is off')}
+              </small>
+              {scanner.error && (
+                <p role="alert">
+                  {t('Сканирование не удалось', 'Scan failed')}: {scanner.error}
+                </p>
+              )}
+              {scanner.last && !scanner.last.complete && (
+                <p>
+                  {t(
+                    'Последний обход был неполным: часть выдачи не поместилась в лимит сайта.',
+                    'The last scan was incomplete: part of the listing did not fit the site limit.'
+                  )}
+                </p>
+              )}
+            </>
+          ))}
       </section>
       <section className="panel">
         <div className="row">
