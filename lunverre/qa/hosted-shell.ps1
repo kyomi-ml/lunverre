@@ -64,7 +64,8 @@ try{
   if([LunverreTestWindow]::Find($p.Id,$true) -ne [IntPtr]::Zero){throw 'Unexpected modal at regular launch'}
   $renderers=@(Get-Process msedgewebview2 -ErrorAction SilentlyContinue).Count
   Write-Output "WebView2 processes $renderers, shell $([bool](Get-Process explorer -ErrorAction SilentlyContinue))"
-  if(![LunverreTestWindow]::PostMessage($window,16,0,0)){throw 'Close notification failed'}
+  # WM_SYSCOMMAND / SC_CLOSE follows Alt+F4. A bare WM_CLOSE can be classified as TaskManagerClosing by WinForms.
+  if(![LunverreTestWindow]::PostMessage($window,0x112,0xF060,0)){throw 'Close notification failed'}
   Start-Sleep -Seconds 10
   if($p.HasExited -or [LunverreTestWindow]::IsWindowVisible($window)){throw "Tray failed. Exit=$($p.HasExited) Visible=$([LunverreTestWindow]::IsWindowVisible($window)) Bounds=$(Test-Path "$homeDir/window.txt") Hint=$(Test-Path "$homeDir/tray-hint") Modal=$([LunverreTestWindow]::Find($p.Id,$true))"}
   $created=[LunverreTestWindow]::RegisterWindowMessage('TaskbarCreated')
