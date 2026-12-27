@@ -1,6 +1,6 @@
-# Руководство по Lunverre 3.0
+# Руководство по Lunverre 3.1
 
-[Главная](../README.md) · [Скачать](https://github.com/kyomi-ml/lunverre/releases/latest) · [Установка и перенос](INSTALL.md) · [Видеотур](https://github.com/kyomi-ml/lunverre/releases/download/v3.0.0/Lunverre-3.0.0-Preview.mp4)
+[Главная](../README.md) · [Скачать](https://github.com/kyomi-ml/lunverre/releases/latest) · [Установка и перенос](INSTALL.md) · [Видеотур](https://github.com/kyomi-ml/lunverre/releases/download/v3.1.0/Lunverre-3.1.0-Preview.mp4)
 
 При первом открытии выберите язык и нажмите **Продолжить**. По умолчанию откроется «Обзор». Для работы достаточно локальной папки. Примеры ниже используют вымышленные записи. На новом профиле их нет.
 

@@ -8,7 +8,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { previous } from './fixture.mjs';
 
 assert.equal(process.platform, 'win32');
-const exe = path.resolve('dist/Lunverre-3.0.0-Portable.exe');
+const exe = path.resolve('dist/Lunverre-3.1.0-Portable.exe');
 const digest = (file) => createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 const id = randomUUID().replaceAll('-', '');
 const folder = path.join(os.tmpdir(), 'Lunverre-QA-' + id);

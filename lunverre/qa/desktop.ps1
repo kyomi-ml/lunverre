@@ -25,7 +25,7 @@ function Get-Summary([int[]]$Values){
 Push-Location (Join-Path $PSScriptRoot '..\..')
 $old=$env:LUNVERRE_QA_ID
 try {
-  $exe=Get-Item dist/Lunverre-3.0.0-Portable.exe
+  $exe=Get-Item dist/Lunverre-3.1.0-Portable.exe
   $hash=(Get-FileHash $exe).Hash
   $out=New-Item -ItemType Directory -Force build/validation
   $env:LUNVERRE_QA_ID=[guid]::NewGuid().ToString('N')

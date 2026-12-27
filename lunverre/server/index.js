@@ -132,7 +132,7 @@ export async function serve(dir, port = 0, options = {}) {
           .on('error', () => res.destroy())
           .pipe(res);
       }
-      if (p === '/api/health') return send({ ok: true, ready: true, appVersion: '3.0.0', apiVersion: 3, instanceId: instance });
+      if (p === '/api/health') return send({ ok: true, ready: true, appVersion: '3.1.0', apiVersion: 3, instanceId: instance });
       check(req.headers['x-lunverre'] === token, 'denied', 403);
       if (req.method === 'GET') {
         if (p === '/api/events') {
@@ -432,7 +432,7 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
       process.stdin.once('end', () => server.close());
       process.stdin.resume();
     } else {
-      console.log('Lunverre 3.0 · ' + server.origin);
+      console.log('Lunverre 3.1 · ' + server.origin);
       if (process.platform === 'win32') {
         const { spawn } = await import('node:child_process');
         spawn('explorer.exe', [server.origin + '#' + server.token], { windowsHide: true });

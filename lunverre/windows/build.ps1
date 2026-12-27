@@ -81,7 +81,7 @@ try {
   foreach($inputFile in $sourceFiles|Sort-Object FullName){
     $inputs[[IO.Path]::GetRelativePath($PWD.Path,$inputFile.FullName)]=(Get-FileHash -LiteralPath $inputFile.FullName).Hash
   }
-  [ordered]@{Version='3.0.0';BaseRevision=(git rev-parse HEAD);Sources=$inputs;Dependencies=$deps;Node=(& $node -v);WebView2='1.0.3537.50';Wix='3.14.1';Compiler=(Get-Item "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe").VersionInfo.FileVersion;Signing=$(if($LocalSign){'local'}elseif($CertificateId){'configured'}else{'unsigned'})}|ConvertTo-Json -Depth 6 | Set-Content -Encoding utf8 -LiteralPath $manifest
+  [ordered]@{Version='3.1.0';BaseRevision=(git rev-parse HEAD);Sources=$inputs;Dependencies=$deps;Node=(& $node -v);WebView2='1.0.3537.50';Wix='3.14.1';Compiler=(Get-Item "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe").VersionInfo.FileVersion;Signing=$(if($LocalSign){'local'}elseif($CertificateId){'configured'}else{'unsigned'})}|ConvertTo-Json -Depth 6 | Set-Content -Encoding utf8 -LiteralPath $manifest
   Copy-Item $manifest "$stage\build.json"
   $hashes="$stage.hashes"
   Get-ChildItem -LiteralPath $stage -Recurse -File | Sort-Object FullName | ForEach-Object {
@@ -92,8 +92,8 @@ try {
   Add-Type -AssemblyName System.IO.Compression.FileSystem
   $zip="$stage.zip"
   [IO.Compression.ZipFile]::CreateFromDirectory($stage,$zip)
-  $exe='dist\Lunverre-3.0.0-Portable.exe'
-  $msi='dist\Lunverre-3.0.0-x64.msi'
+  $exe='dist\Lunverre-3.1.0-Portable.exe'
+  $msi='dist\Lunverre-3.1.0-x64.msi'
   $csc=Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
   & $csc /utf8output /nologo /target:winexe /platform:x64 /optimize+ /codepage:65001 "/out:$exe" /win32manifest:lunverre\windows\application.manifest /win32icon:build\lunverre.ico "/resource:$zip,Payload" "/resource:$hashes,FileHashes" /r:System.Web.Extensions.dll /r:System.dll /r:System.Core.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll "/r:$wv\Microsoft.Web.WebView2.Core.dll" "/r:$wv\Microsoft.Web.WebView2.WinForms.dll" "$PSScriptRoot\Launcher.cs" "$PSScriptRoot\Desktop.cs"
   if($LASTEXITCODE){throw 'Shell build failed'}

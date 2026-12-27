@@ -1,15 +1,15 @@
-[![Lunverre for Windows](media/cover.png)](https://github.com/kyomi-ml/lunverre/releases/download/v3.0.0/Lunverre-3.0.0-Preview.mp4)
+[![Lunverre for Windows](media/cover.png)](https://github.com/kyomi-ml/lunverre/releases/download/v3.1.0/Lunverre-3.1.0-Preview.mp4)
 
-# Lunverre 3.0.0
+# Lunverre 3.1.0
 
 A private Windows catalog for things you're comparing. Enter a price, note what's included, set a target and compare three options side by side. Prices come from your own entries or the built-in nfaaccounts.com NFA account scanner. No account is required.
 
-**[Download portable EXE](https://github.com/kyomi-ml/lunverre/releases/download/v3.0.0/Lunverre-3.0.0-Portable.exe)** · **[Download MSI](https://github.com/kyomi-ml/lunverre/releases/download/v3.0.0/Lunverre-3.0.0-x64.msi)** · [32-second film with sound](https://github.com/kyomi-ml/lunverre/releases/download/v3.0.0/Lunverre-3.0.0-Preview.mp4) · [Русский](README.md)
+**[Download portable EXE](https://github.com/kyomi-ml/lunverre/releases/download/v3.1.0/Lunverre-3.1.0-Portable.exe)** · **[Download MSI](https://github.com/kyomi-ml/lunverre/releases/download/v3.1.0/Lunverre-3.1.0-x64.msi)** · [32-second film with sound](https://github.com/kyomi-ml/lunverre/releases/download/v3.1.0/Lunverre-3.1.0-Preview.mp4) · [Русский](README.md)
 
 > [!IMPORTANT]
-> The per-user MSI replaces NFA Hub 2.5.0. Only selected local data carries over. The NFA account catalog scanner reads nfaaccounts.com, and the NFA Hub 2.5 account tools are back: user_token accounts, bonuses, orders, refunds, and purchases. Back up the entire old profile and its key first. Both packages use a local signing certificate, so Windows may report an unknown publisher. Check the [SHA-256 list](https://github.com/kyomi-ml/lunverre/releases/download/v3.0.0/Lunverre-SHA256SUMS.txt) before running them.
+> The per-user MSI replaces NFA Hub 2.5.0. Only selected local data carries over. The NFA account catalog scanner reads nfaaccounts.com, and the NFA Hub 2.5 account tools are back: user_token accounts, bonuses, orders, refunds, and purchases. Back up the entire old profile and its key first. Both packages use a local signing certificate, so Windows may report an unknown publisher. Check the [SHA-256 list](https://github.com/kyomi-ml/lunverre/releases/download/v3.1.0/Lunverre-SHA256SUMS.txt) before running them.
 
-[![Product tour with sample camera data](media/tour.gif)](https://github.com/kyomi-ml/lunverre/releases/download/v3.0.0/Lunverre-3.0.0-Preview.mp4)
+[![Product tour with sample camera data](media/tour.gif)](https://github.com/kyomi-ml/lunverre/releases/download/v3.1.0/Lunverre-3.1.0-Preview.mp4)
 
 ## Start a collection
 
@@ -28,7 +28,7 @@ Both packages normally share `%LOCALAPPDATA%\NFAHub\data`. The portable program 
 
 ```powershell
 $env:LUNVERRE_DATA = Join-Path $env:LOCALAPPDATA 'Lunverre\Trial'
-& .\Lunverre-3.0.0-Portable.exe
+& .\Lunverre-3.1.0-Portable.exe
 ```
 
 Create a backup in System. The live SQLite database and exported JSON are readable on disk. Encrypted backups rely on the current Windows user and a separate key. Keep the profile and keys private. Restoring an old backup replaces current data with supported fields. There is no reverse sync to 2.5.0.

@@ -1,14 +1,14 @@
 <p align="center">
-  <a href="https://github.com/kyomi-ml/lunverre/releases/download/v3.0.0/Lunverre-3.0.0-Preview.mp4"><img width="100%" src="media/cover.png" alt="Lunverre 3.0. Ваша коллекция. Цены, цели и заметки."></a>
+  <a href="https://github.com/kyomi-ml/lunverre/releases/download/v3.1.0/Lunverre-3.1.0-Preview.mp4"><img width="100%" src="media/cover.png" alt="Lunverre 3.1. Ваша коллекция. Цены, цели и заметки."></a>
 </p>
 
-<p align="center"><b>Windows x64 &nbsp; · &nbsp; 3.0.0 &nbsp; · &nbsp; Русский и английский &nbsp; · &nbsp; MIT</b></p>
+<p align="center"><b>Windows x64 &nbsp; · &nbsp; 3.1.0 &nbsp; · &nbsp; Русский и английский &nbsp; · &nbsp; MIT</b></p>
 <p align="center">
-  <a href="https://github.com/kyomi-ml/lunverre/releases/download/v3.0.0/Lunverre-3.0.0-Portable.exe"><img src="media/exe.svg" alt="Скачать Portable EXE" width="246"></a>
+  <a href="https://github.com/kyomi-ml/lunverre/releases/download/v3.1.0/Lunverre-3.1.0-Portable.exe"><img src="media/exe.svg" alt="Скачать Portable EXE" width="246"></a>
   &nbsp;
-  <a href="https://github.com/kyomi-ml/lunverre/releases/download/v3.0.0/Lunverre-3.0.0-x64.msi"><img src="media/msi.svg" alt="Скачать установщик MSI" width="246"></a>
+  <a href="https://github.com/kyomi-ml/lunverre/releases/download/v3.1.0/Lunverre-3.1.0-x64.msi"><img src="media/msi.svg" alt="Скачать установщик MSI" width="246"></a>
 </p>
-<p align="center"><a href="https://github.com/kyomi-ml/lunverre/releases/download/v3.0.0/Lunverre-3.0.0-Preview.mp4"><b>Смотреть со звуком · 32 с</b></a> &nbsp; / &nbsp; <a href="docs/GUIDE.md">Руководство</a> &nbsp; / &nbsp; <a href="https://github.com/kyomi-ml/lunverre/releases/latest">Все файлы</a> &nbsp; / &nbsp; <a href="README.en.md">English</a></p>
+<p align="center"><a href="https://github.com/kyomi-ml/lunverre/releases/download/v3.1.0/Lunverre-3.1.0-Preview.mp4"><b>Смотреть со звуком · 32 с</b></a> &nbsp; / &nbsp; <a href="docs/GUIDE.md">Руководство</a> &nbsp; / &nbsp; <a href="https://github.com/kyomi-ml/lunverre/releases/latest">Все файлы</a> &nbsp; / &nbsp; <a href="README.en.md">English</a></p>
 
 # Lunverre
 
@@ -16,21 +16,21 @@
 
 **Lunverre** хранит ваши находки на компьютере. Заносите цену вручную, добавляйте заметки и сравнивайте до трёх вариантов рядом. Чтобы вернуться к любой записи, нажмите <kbd>Ctrl</kbd> + <kbd>K</kbd> и наберите часть названия. Регистрация не нужна.
 
-[![Фрагмент фильма. Сравнение трёх камер в Lunverre](media/tour.gif)](https://github.com/kyomi-ml/lunverre/releases/download/v3.0.0/Lunverre-3.0.0-Preview.mp4)
+[![Фрагмент фильма. Сравнение трёх камер в Lunverre](media/tour.gif)](https://github.com/kyomi-ml/lunverre/releases/download/v3.1.0/Lunverre-3.1.0-Preview.mp4)
 
-<p align="center"><a href="https://github.com/kyomi-ml/lunverre/releases/download/v3.0.0/Lunverre-3.0.0-Preview.mp4">Полное видео с музыкой · 1080p · 60 кадров/с · MP4</a></p>
+<p align="center"><a href="https://github.com/kyomi-ml/lunverre/releases/download/v3.1.0/Lunverre-3.1.0-Preview.mp4">Полное видео с музыкой · 1080p · 60 кадров/с · MP4</a></p>
 
 ## Какой файл выбрать
 
 | Для чего | Скачать | Что произойдёт |
 | --- | --- | --- |
-| Познакомиться с приложением | [Portable EXE](https://github.com/kyomi-ml/lunverre/releases/download/v3.0.0/Lunverre-3.0.0-Portable.exe) | Запуск без установки. Профиль и компоненты сохраняются в AppData. |
-| Пользоваться каждый день | [Установщик MSI](https://github.com/kyomi-ml/lunverre/releases/download/v3.0.0/Lunverre-3.0.0-x64.msi) | Установка для текущего пользователя, ярлык в меню «Пуск». |
+| Познакомиться с приложением | [Portable EXE](https://github.com/kyomi-ml/lunverre/releases/download/v3.1.0/Lunverre-3.1.0-Portable.exe) | Запуск без установки. Профиль и компоненты сохраняются в AppData. |
+| Пользоваться каждый день | [Установщик MSI](https://github.com/kyomi-ml/lunverre/releases/download/v3.1.0/Lunverre-3.1.0-x64.msi) | Установка для текущего пользователя, ярлык в меню «Пуск». |
 
 > [!IMPORTANT]
 > **Переход с NFA Hub 2.5.0**. MSI заменяет установленное приложение. В Lunverre доступны локальный каталог, личный архив, сканер каталога NFA-аккаунтов с nfaaccounts.com и вернувшиеся возможности NFA Hub 2.5: привязка user_token, бонусы, заказы, возвраты и покупка. Перед обновлением [сохраните исходные данные и проверьте границы переноса](docs/INSTALL.md). Для пробы используйте EXE с отдельной папкой.
 
-Оба файла подписаны локальным сертификатом сборки. На другом ПК Windows может показать неизвестного издателя. Сверьте [SHA-256](https://github.com/kyomi-ml/lunverre/releases/download/v3.0.0/Lunverre-SHA256SUMS.txt) по [инструкции](docs/INSTALL.md). Если WebView2 отсутствует, приложение предложит загрузку компонента Microsoft или работу в браузере.
+Оба файла подписаны локальным сертификатом сборки. На другом ПК Windows может показать неизвестного издателя. Сверьте [SHA-256](https://github.com/kyomi-ml/lunverre/releases/download/v3.1.0/Lunverre-SHA256SUMS.txt) по [инструкции](docs/INSTALL.md). Если WebView2 отсутствует, приложение предложит загрузку компонента Microsoft или работу в браузере.
 
 ## От первой записи до решения
 
@@ -50,7 +50,7 @@
 | ![История цен](media/screens/watchlist.png) | ![Активность по дням и часам](media/screens/analytics.png) |
 | Цена, цель и история изменений рядом. | Откройте день, чтобы посмотреть его по часам. |
 
-[Посмотреть все 12 экранов](docs/GUIDE.md) · [Скачать руководство для чтения без сети](https://github.com/kyomi-ml/lunverre/releases/download/v3.0.0/Lunverre-3.0.0-Guide.html) · Снимки и видео используют демонстрационные данные.
+[Посмотреть все 12 экранов](docs/GUIDE.md) · [Скачать руководство для чтения без сети](https://github.com/kyomi-ml/lunverre/releases/download/v3.1.0/Lunverre-3.1.0-Guide.html) · Снимки и видео используют демонстрационные данные.
 
 ## Частые вопросы
 
@@ -64,6 +64,6 @@
 
 ## Материалы проекта
 
-[Возможности и клавиши](docs/GUIDE.md) · [Установка и восстановление](docs/INSTALL.md) · [Что нового](CHANGELOG.md) · [Проверки 3.0.0](docs/QA.md)
+[Возможности и клавиши](docs/GUIDE.md) · [Установка и восстановление](docs/INSTALL.md) · [Что нового](CHANGELOG.md) · [Проверки 3.1.0](docs/QA.md)
 
 [Сборка и архитектура](docs/DEVELOPMENT.md) · [Участие](CONTRIBUTING.md) · [Безопасность](SECURITY.md) · [Лицензия MIT](LICENSE) · [Библиотеки](THIRD_PARTY_NOTICES.md)

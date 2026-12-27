@@ -1,6 +1,6 @@
 {
   "name": "lunverre",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "private": true,
   "type": "module",
   "description": "Lunverre — local Windows catalog, price history and personal archive",

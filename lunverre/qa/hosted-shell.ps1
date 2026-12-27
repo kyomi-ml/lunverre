@@ -1,6 +1,6 @@
 $ErrorActionPreference='Stop'
 if($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows'){throw 'Hosted Windows only'}
-$exe=(Get-Item 'dist/Lunverre-3.0.0-Portable.exe').FullName
+$exe=(Get-Item 'dist/Lunverre-3.1.0-Portable.exe').FullName
 Add-Type -TypeDefinition @"
 using System;
 using System.Runtime.InteropServices;
@@ -43,7 +43,7 @@ $env:LUNVERRE_PORT='37619'
 $health="http://127.0.0.1:$env:LUNVERRE_PORT/api/health"
 function Wait-LunverreServer {
   for($n=0;$n -lt 60;$n++){
-    try{$x=Invoke-RestMethod $health -NoProxy -TimeoutSec 2; if($x.appVersion -eq '3.0.0'){return $x.instanceId}}catch{}
+    try{$x=Invoke-RestMethod $health -NoProxy -TimeoutSec 2; if($x.appVersion -eq '3.1.0'){return $x.instanceId}}catch{}
     Start-Sleep -Milliseconds 400
   }
   throw 'Lunverre health timeout'

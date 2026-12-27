@@ -167,7 +167,7 @@ function Transfer() {
       </div>
       {draft && (
         <Dialog title={t('Применить настройки из файла?', 'Import settings?')} close={() => set(null)}>
-          <p>{draft.legacy ? 'NFA Hub 2.5' : 'Lunverre 3.0'}</p>
+          <p>{draft.legacy ? 'NFA Hub 2.5' : 'Lunverre 3.1'}</p>
           <p>
             {t('Пресетов', 'Presets')} · {draft.presets}
             <br />
@@ -275,7 +275,7 @@ export function Settings() {
           <img src="/mark.svg" alt="" width="44" />
           <div>
             <h2>Lunverre</h2>
-            <small>Windows · 3.0.0</small>
+            <small>Windows · 3.1.0</small>
           </div>
         </div>
         {pages.map(([s, I, name]) => (
@@ -413,7 +413,7 @@ export function System() {
             </div>
             <div className="row">
               <small>
-                SQLite · {data.imported ? '2.5.0 → 3.0.0' : '3.0.0'} · {t('Вложения', 'Attachments')} {size(s.fileBytes)}
+                SQLite · {data.imported ? '2.5.0 → 3.1.0' : '3.1.0'} · {t('Вложения', 'Attachments')} {size(s.fileBytes)}
               </small>
               <button onClick={() => ask({ ...s.cleanup, revision: data.revision })}>
                 <Trash2 />

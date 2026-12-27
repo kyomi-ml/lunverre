@@ -1,24 +1,24 @@
 # Установка, переход с 2.5.0 и восстановление
 
-[Скачать 3.0.0](https://github.com/kyomi-ml/lunverre/releases/tag/v3.0.0) · [Начало работы](GUIDE.md) · [Проверки](QA.md)
+[Скачать 3.1.0](https://github.com/kyomi-ml/lunverre/releases/tag/v3.1.0) · [Начало работы](GUIDE.md) · [Проверки](QA.md)
 
 ## 1. Выберите вариант
 
 Целевая платформа выпуска — Windows x64. Проверки проводились на Windows 11 и в среде Windows Server 2025 GitHub Actions. Node.js и npm для запуска готовой программы не требуются. Для основного окна служит Microsoft Edge WebView2, для резервного режима нужен браузер.
 
-- [Portable EXE](https://github.com/kyomi-ml/lunverre/releases/download/v3.0.0/Lunverre-3.0.0-Portable.exe) запускается из выбранной папки без регистрации установщика. На диске остаются данные и распакованные компоненты.
-- [MSI](https://github.com/kyomi-ml/lunverre/releases/download/v3.0.0/Lunverre-3.0.0-x64.msi) устанавливает приложение для текущего пользователя в `%LOCALAPPDATA%\Programs\NFAHub` и добавляет ярлык Lunverre в «Пуск». В установке сохранены имена прежних точек входа для старых ярлыков.
+- [Portable EXE](https://github.com/kyomi-ml/lunverre/releases/download/v3.1.0/Lunverre-3.1.0-Portable.exe) запускается из выбранной папки без регистрации установщика. На диске остаются данные и распакованные компоненты.
+- [MSI](https://github.com/kyomi-ml/lunverre/releases/download/v3.1.0/Lunverre-3.1.0-x64.msi) устанавливает приложение для текущего пользователя в `%LOCALAPPDATA%\Programs\NFAHub` и добавляет ярлык Lunverre в «Пуск». В установке сохранены имена прежних точек входа для старых ярлыков.
 
 > [!WARNING]
-> MSI выполняет обновление с удалением установленной программы NFA Hub 2.5.0. У этой версии другой набор возможностей. Сначала прочитайте раздел о переносе. Обычный запуск EXE тоже может обнаружить старый профиль.
+> MSI выполняет обновление с удалением установленной программы NFA Hub 2.5.0. Возможности 2.5 возвращены в Lunverre, но профили хранятся отдельно. Сначала прочитайте раздел о переносе. Обычный запуск EXE тоже может обнаружить старый профиль.
 
 ## 2. Сверьте файл
 
-Откройте PowerShell в папке загрузки. Выполните строку для своего пакета и сравните всю строку Hash с таблицей и [файлом контрольных сумм](https://github.com/kyomi-ml/lunverre/releases/download/v3.0.0/Lunverre-SHA256SUMS.txt).
+Откройте PowerShell в папке загрузки. Выполните строку для своего пакета и сравните всю строку Hash с таблицей и [файлом контрольных сумм](https://github.com/kyomi-ml/lunverre/releases/download/v3.1.0/Lunverre-SHA256SUMS.txt).
 
 ```powershell
-Get-FileHash -Algorithm SHA256 -LiteralPath .\Lunverre-3.0.0-Portable.exe
-Get-FileHash -Algorithm SHA256 -LiteralPath .\Lunverre-3.0.0-x64.msi
+Get-FileHash -Algorithm SHA256 -LiteralPath .\Lunverre-3.1.0-Portable.exe
+Get-FileHash -Algorithm SHA256 -LiteralPath .\Lunverre-3.1.0-x64.msi
 ```
 
 | Файл | SHA-256 |
@@ -35,10 +35,10 @@ Get-FileHash -Algorithm SHA256 -LiteralPath .\Lunverre-3.0.0-x64.msi
 ```powershell
 $env:LUNVERRE_DATA = Join-Path $env:LOCALAPPDATA ("Lunverre\Trial-" + [guid]::NewGuid().ToString("N"))
 Write-Output $env:LUNVERRE_DATA
-& .\Lunverre-3.0.0-Portable.exe
+& .\Lunverre-3.1.0-Portable.exe
 ```
 
-При отсутствии WebView2 согласитесь на установку компонента, если доступна сеть, либо выберите браузер. Установщик компонента запускается после вашего подтверждения. Для резервного запуска вручную используйте `& .\Lunverre-3.0.0-Portable.exe --browser` после завершения приложения. При работе через браузер используйте вкладку, которую открыл сам Lunverre. Не пересылайте её адрес.
+При отсутствии WebView2 согласитесь на установку компонента, если доступна сеть, либо выберите браузер. Установщик компонента запускается после вашего подтверждения. Для резервного запуска вручную используйте `& .\Lunverre-3.1.0-Portable.exe --browser` после завершения приложения. При работе через браузер используйте вкладку, которую открыл сам Lunverre. Не пересылайте её адрес.
 
 ## 4. Обновление с NFA Hub 2.5.0
 

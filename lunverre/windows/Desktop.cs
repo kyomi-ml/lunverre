@@ -126,7 +126,7 @@ internal sealed class Desktop : Form {
                 client.Proxy=null;
                 string result=await client.DownloadStringTaskAsync(candidate+"/api/health");
                 var check=new System.Web.Script.Serialization.JavaScriptSerializer().Deserialize<System.Collections.Generic.Dictionary<string,object>>(result);
-                if(!Object.Equals(check["ready"],true)||!Object.Equals(check["appVersion"],"3.0.0")||!Object.Equals(check["apiVersion"],3)||!Object.Equals(check["instanceId"],id.ToString()))throw new InvalidDataException();
+                if(!Object.Equals(check["ready"],true)||!Object.Equals(check["appVersion"],"3.1.0")||!Object.Equals(check["apiVersion"],3)||!Object.Equals(check["instanceId"],id.ToString()))throw new InvalidDataException();
             }
             address=reply[0];origin=candidate;
             return;

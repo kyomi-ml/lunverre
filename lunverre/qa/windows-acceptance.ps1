@@ -3,8 +3,8 @@ $ErrorActionPreference='Stop'
 if($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows'){throw 'Use the hosted Windows acceptance workflow'}
 $installer=New-Object -ComObject WindowsInstaller.Installer
 $old='{7C3C5A65-6E26-4A7A-9C44-7A9F472C1E71}'
-$msi=(Get-Item dist/Lunverre-3.0.0-x64.msi).FullName
-$portable=(Get-Item dist/Lunverre-3.0.0-Portable.exe).FullName
+$msi=(Get-Item dist/Lunverre-3.1.0-x64.msi).FullName
+$portable=(Get-Item dist/Lunverre-3.1.0-Portable.exe).FullName
 $legacy=Join-Path $env:RUNNER_TEMP '2.5.0.msi'
 $base=Join-Path $env:LOCALAPPDATA 'Programs\NFAHub'
 $runKey='HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
@@ -27,7 +27,7 @@ function Test-Installation{
   if(!(Test-Path $menu) -or $shell.CreateShortcut($menu).TargetPath -ne $exe){throw 'Start menu shortcut'}
   foreach($name in 'NFA-Hub-App.exe','NFA-Hub.exe','NFA-Hub-tray.exe'){
     $shim=Join-Path $base $name
-    if((Get-Item $shim).VersionInfo.FileVersion -ne '3.0.0.0'){throw "Missing alias $name"}
+    if((Get-Item $shim).VersionInfo.FileVersion -ne '3.1.0.0'){throw "Missing alias $name"}
     if((Get-FileHash $shim).Hash -ne (Get-FileHash "$base/NFA-Hub-App.exe").Hash){throw 'Wrong alias'}
   }
   Write-Output 'Verified installed EXE, version, three aliases and Start menu shortcut.'

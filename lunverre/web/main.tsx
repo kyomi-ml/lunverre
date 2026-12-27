@@ -362,7 +362,7 @@ function App() {
             {nav('admin')}
             <div>
               <i className="dot fresh" />
-              <span>{t('Локально', 'Local')} · 3.0.0</span>
+              <span>{t('Локально', 'Local')} · 3.1.0</span>
             </div>
           </footer>
         </aside>

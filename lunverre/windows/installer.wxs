@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
-  <Product Id="*" Name="Lunverre" Language="1049" Codepage="1251" Version="3.0.0" Manufacturer="Lunverre" UpgradeCode="{0F6BD6A9-AB12-4A8B-8F8C-3B4F9E3C3D21}">
+  <Product Id="*" Name="Lunverre" Language="1049" Codepage="1251" Version="3.1.0" Manufacturer="Lunverre" UpgradeCode="{0F6BD6A9-AB12-4A8B-8F8C-3B4F9E3C3D21}">
     <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser" InstallPrivileges="limited" Platform="x64"/>
     <MajorUpgrade Schedule="afterInstallInitialize" DowngradeErrorMessage="Уже установлена более новая версия Lunverre."/>
     <MediaTemplate EmbedCab="yes"/>
@@ -16,7 +16,7 @@
           <RegistryValue Root="HKCU" Key="Software\NFAHub" Name="InstallDir" Type="string" Value="[INSTALLDIR]" KeyPath="yes"/>
         </Component>
         <Component Id="App" Guid="{043196BB-BBE8-47C4-B86D-24DF9CFD9F59}">
-          <File Id="Exe" Name="Lunverre.exe" Source="dist\Lunverre-3.0.0-Portable.exe"/>
+          <File Id="Exe" Name="Lunverre.exe" Source="dist\Lunverre-3.1.0-Portable.exe"/>
           <RegistryValue Root="HKCU" Key="Software\Lunverre" Name="InstallDir" Type="string" Value="[INSTALLDIR]" KeyPath="yes"/>
           <RemoveFolder Id="Folder" On="uninstall"/>
           <RemoveFolder Id="UserProgramsFolder" Directory="UserPrograms" On="uninstall"/>
