@@ -7,7 +7,7 @@ A private Windows catalog for things you're comparing. Enter a price, note what'
 **[Download portable EXE](https://github.com/kyomi-ml/lunverre/releases/download/v3.0.0/Lunverre-3.0.0-Portable.exe)** · **[Download MSI](https://github.com/kyomi-ml/lunverre/releases/download/v3.0.0/Lunverre-3.0.0-x64.msi)** · [32-second film with sound](https://github.com/kyomi-ml/lunverre/releases/download/v3.0.0/Lunverre-3.0.0-Preview.mp4) · [Русский](README.md)
 
 > [!IMPORTANT]
-> The per-user MSI replaces NFA Hub 2.5.0. Only selected local data carries over. The NFA account catalog scanner reads nfaaccounts.com; purchases and external transactions are unavailable. Back up the entire old profile and its key first. Both packages use a local signing certificate, so Windows may report an unknown publisher. Check the [SHA-256 list](https://github.com/kyomi-ml/lunverre/releases/download/v3.0.0/Lunverre-SHA256SUMS.txt) before running them.
+> The per-user MSI replaces NFA Hub 2.5.0. Only selected local data carries over. The NFA account catalog scanner reads nfaaccounts.com, and the NFA Hub 2.5 account tools are back: user_token accounts, bonuses, orders, refunds, and purchases. Back up the entire old profile and its key first. Both packages use a local signing certificate, so Windows may report an unknown publisher. Check the [SHA-256 list](https://github.com/kyomi-ml/lunverre/releases/download/v3.0.0/Lunverre-SHA256SUMS.txt) before running them.
 
 [![Product tour with sample camera data](media/tour.gif)](https://github.com/kyomi-ml/lunverre/releases/download/v3.0.0/Lunverre-3.0.0-Preview.mp4)
 
@@ -20,7 +20,7 @@ A private Windows catalog for things you're comparing. Enter a price, note what'
 
 ### NFA account scanner
 
-Open System → the «NFA accounts» block → «Scan now». The scanner reads the public nfaaccounts.com catalog and adds entries to Catalog: `#id · persona`, price and a note with balance, level, hours, country, Steam Guard and flags. Re-scanning updates the price and its history while keeping your watches, targets, marks and notes. Auto-scan is on by default (every 10 minutes); `LUNVERRE_NFA_SCAN=0` disables it, `LUNVERRE_NFA_SCAN_INTERVAL_MIN` changes the interval, `NFA_BASE_URL` changes the source.
+Use «Check now» on Matches or Catalog. The scanner also loads lot details (country, Steam Guard); cards show balance in $, price per $1, level, hours and flags. System → «NFA accounts» → «Scan now» remains available. The scanner reads the public nfaaccounts.com catalog and adds entries to Catalog: `#id · persona`, price and a note with balance, level, hours, country, Steam Guard and flags. Link a free `user_token` in Accounts (stored via DPAPI), claim bonuses in Bonuses, and use «Check statuses», refunds, replacement and notes in Orders; the lot card has a Buy action. Auto-scan is on by default (every 10 minutes); `LUNVERRE_NFA_SCAN=0` disables it, `LUNVERRE_NFA_SCAN_INTERVAL_MIN` changes the interval, `NFA_BASE_URL` changes the source.
 
 ## Storage and recovery
 

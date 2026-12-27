@@ -13,6 +13,7 @@ import './theme.css';
 import './workbench.css';
 import { Palette } from './Palette';
 import { Analytics } from './Analytics';
+import { NfaAccounts, NfaBonus, NfaOrders } from './Nfa';
 
 // The chrome is neutral and the view already fades as a whole. A separate mirror
 // crossfade would synchronously read pixels back from the GPU on each scene change.
@@ -318,6 +319,7 @@ function App() {
         when,
         go,
         run,
+        refresh,
         notify,
         openSearch,
         compare,
@@ -383,6 +385,12 @@ function App() {
               <Filters />
             ) : ['catalog', 'matches', 'watchlist'].includes(tab) ? (
               <Catalog key={tab + ':' + (current() === tab ? new URLSearchParams(location.search).get('new') || '' : '')} section={tab} />
+            ) : tab === 'accounts' ? (
+              <NfaAccounts />
+            ) : tab === 'bonus' ? (
+              <NfaBonus />
+            ) : tab === 'orders' ? (
+              <NfaOrders />
             ) : (
               <Archive key={tab} section={tab} />
             )}

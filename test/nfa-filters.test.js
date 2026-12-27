@@ -202,7 +202,7 @@ test('NFA-фильтры: ручные записи не проходят при
   }
 });
 
-test('v3 → v4: колонка nfa и полные фильтры из старого nfa-hub.sqlite возвращаются', (t) => {
+test('v3 → v5: колонка nfa, фильтры и таблицы NFA Hub возвращаются', (t) => {
   const dir = fixture(t);
   let db = openProfile(dir);
   const payload = JSON.parse(db.prepare('SELECT payload FROM settings').get().payload);
@@ -222,7 +222,9 @@ test('v3 → v4: колонка nfa и полные фильтры из стар
   legacy.close();
   db = openProfile(dir);
   try {
-    assert.equal(db.prepare('PRAGMA user_version').get().user_version, 4);
+    assert.equal(db.prepare('PRAGMA user_version').get().user_version, 5);
+    for (const table of ['nfa_accounts', 'nfa_orders', 'nfa_order_items', 'nfa_refunds', 'nfa_bonus_log'])
+      assert.ok(db.prepare('PRAGMA table_info(' + table + ')').all().length > 0);
     assert.ok(
       db
         .prepare('PRAGMA table_info(entries)')

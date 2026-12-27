@@ -58,6 +58,14 @@ export const names: Record<string, string[]> = {
   target: ['Цель достигнута', 'Target reached'],
   updated: ['Запись обновлена', 'Entry updated'],
   restore: ['Копия восстановлена', 'Backup restored'],
+  match: ['Новый подходящий аккаунт', 'New matching account'],
+  watch: ['Наблюдение', 'Watchlist'],
+  warranty: ['Гарантия', 'Warranty'],
+  order: ['Заказ', 'Order'],
+  reward: ['Награда', 'Reward'],
+  scanner: ['Сканер', 'Scanner'],
+  search: ['Сохранённый поиск', 'Saved search'],
+  details: ['Детали лота', 'Lot details'],
 };
 export const icons = [
   LayoutDashboard,
@@ -169,6 +177,7 @@ export function EventList({ items, compact = false }: any) {
               </span>
               <span>
                 <b>{item.title || label(item.kind)}</b>
+                {item.text && <small className="eventtext">{item.text}</small>}
                 {item.entity && (
                   <small>
                     {label(item.kind)} · #{item.entity}

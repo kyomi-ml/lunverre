@@ -54,7 +54,7 @@ export const schema = `
  CREATE INDEX by_title ON entries(folded,id);
  CREATE INDEX recent_entries ON entries(ts DESC,id DESC);
  CREATE INDEX watched_entries ON entries(watched,ts);
- CREATE TABLE events(id INTEGER PRIMARY KEY,kind TEXT NOT NULL,entity INTEGER,ts INTEGER NOT NULL,seen INTEGER);
+ CREATE TABLE events(id INTEGER PRIMARY KEY,kind TEXT NOT NULL,entity INTEGER,ts INTEGER NOT NULL,seen INTEGER,text TEXT);
  CREATE INDEX unread ON events(id) WHERE seen IS NULL;
  CREATE INDEX timeline ON events(kind,ts);
  CREATE TABLE prices(id INTEGER REFERENCES entries(id),ts INTEGER,price REAL);
@@ -63,7 +63,16 @@ export const schema = `
  CREATE INDEX records_kind ON records(kind,ts);
  CREATE TABLE files(id INTEGER PRIMARY KEY,ref TEXT,name TEXT,mime TEXT,bytes BLOB);
  CREATE TABLE journal(key TEXT PRIMARY KEY,value TEXT);
- PRAGMA user_version=4;
+ PRAGMA user_version=5;
+`;
+export const nfaSchema = `
+ CREATE TABLE IF NOT EXISTS nfa_accounts(id INTEGER PRIMARY KEY AUTOINCREMENT,token TEXT NOT NULL,token_tail TEXT DEFAULT '',site_username TEXT DEFAULT '',site_email TEXT DEFAULT '',balance REAL DEFAULT 0,priority INTEGER DEFAULT 100,added_at INTEGER NOT NULL,last_check_at INTEGER,token_invalid INTEGER DEFAULT 0,last_error TEXT DEFAULT '',bonus_day TEXT,bonus_status TEXT,bonus_at INTEGER,bonus_streak INTEGER DEFAULT 0);
+ CREATE TABLE IF NOT EXISTS nfa_orders(id INTEGER PRIMARY KEY AUTOINCREMENT,nfa_account_id INTEGER NOT NULL,order_id TEXT NOT NULL,status TEXT,total REAL,created_at INTEGER,updated_at INTEGER,raw TEXT,UNIQUE(nfa_account_id,order_id));
+ CREATE TABLE IF NOT EXISTS nfa_order_items(id INTEGER PRIMARY KEY AUTOINCREMENT,nfa_account_id INTEGER,order_id TEXT,item_id TEXT,account_id INTEGER,persona TEXT,price REAL,status TEXT,live_status TEXT,checked_at INTEGER,login TEXT,password TEXT,account_key TEXT,refunded_at TEXT,warranty_at INTEGER,warranty_notified_at INTEGER,dead_notified_at INTEGER,note TEXT,raw TEXT,UNIQUE(nfa_account_id,item_id));
+ CREATE TABLE IF NOT EXISTS nfa_refunds(id INTEGER PRIMARY KEY AUTOINCREMENT,nfa_account_id INTEGER,order_id TEXT,item_id TEXT,status TEXT,created_at INTEGER,updated_at INTEGER,error TEXT);
+ CREATE TABLE IF NOT EXISTS nfa_bonus_log(id INTEGER PRIMARY KEY AUTOINCREMENT,nfa_account_id INTEGER,amount REAL,ok INTEGER,message TEXT,ts INTEGER);
+ CREATE INDEX IF NOT EXISTS nfa_orders_updated ON nfa_orders(updated_at DESC);
+ CREATE INDEX IF NOT EXISTS nfa_bonus_ts ON nfa_bonus_log(ts DESC);
 `;
 export function transaction(db, fn) {
   db.exec('BEGIN IMMEDIATE');
@@ -175,7 +184,9 @@ export function transfer(db, file, stage = () => {}) {
 export function verify(db) {
   const version = db.prepare('PRAGMA user_version').get().user_version;
   check(
-    (version === 3 || version === 4) && db.prepare('PRAGMA quick_check').get().quick_check === 'ok' && !db.prepare('PRAGMA foreign_key_check').get(),
+    (version === 3 || version === 4 || version === 5) &&
+      db.prepare('PRAGMA quick_check').get().quick_check === 'ok' &&
+      !db.prepare('PRAGMA foreign_key_check').get(),
     'bad_archive'
   );
   validPrefs(JSON.parse(db.prepare('SELECT payload FROM settings WHERE id=1').get().payload));
@@ -234,6 +245,19 @@ function migrateNfa(db, dir) {
   });
 }
 
+// v4 → v5: возвращённые возможности NFA Hub 2.5 (user_token, заказы, бонусы), текст событий.
+function migrateNfaHub(db) {
+  transaction(db, () => {
+    db.exec(nfaSchema);
+    const columns = db
+      .prepare('PRAGMA table_info(events)')
+      .all()
+      .map((x) => x.name);
+    if (!columns.includes('text')) db.exec('ALTER TABLE events ADD COLUMN text TEXT');
+    db.exec('PRAGMA user_version=5');
+  });
+}
+
 export function openProfile(dir, options = {}) {
   const { stage = () => {}, space = fs.statfsSync } = options;
   fs.mkdirSync(dir, { recursive: true });
@@ -252,7 +276,7 @@ export function openProfile(dir, options = {}) {
     const temp = new DatabaseSync(draft);
     try {
       temp.exec('PRAGMA trusted_schema=OFF; PRAGMA synchronous=FULL;PRAGMA journal_mode=DELETE');
-      if ([3, 4].includes(temp.prepare('PRAGMA user_version').get().user_version)) {
+      if ([3, 4, 5].includes(temp.prepare('PRAGMA user_version').get().user_version)) {
         verify(temp);
         check(temp.prepare("SELECT 1 FROM journal WHERE key='initial-generation'").get(), 'unrecognized_staging');
         const previous = temp.prepare("SELECT value FROM journal WHERE key='initial-source'").get();
@@ -262,6 +286,7 @@ export function openProfile(dir, options = {}) {
         check(!temp.prepare("SELECT 1 FROM sqlite_schema WHERE type='table'").get(), 'unknown_schema');
         transaction(temp, () => {
           temp.exec(schema);
+          temp.exec(nfaSchema);
           stage('schema');
           const prefs = fs.existsSync(legacy) ? transfer(temp, legacy, stage) : defaults;
           temp.prepare('INSERT INTO settings VALUES(1,1,?)').run(JSON.stringify(prefs));
@@ -291,7 +316,7 @@ export function openProfile(dir, options = {}) {
   try {
     db.exec('PRAGMA trusted_schema=OFF; PRAGMA busy_timeout=2500');
     const schemaVersion = db.prepare('pragma user_version').get().user_version;
-    check(schemaVersion === 3 || schemaVersion === 4, 'unknown_schema');
+    check(schemaVersion === 3 || schemaVersion === 4 || schemaVersion === 5, 'unknown_schema');
     verify(db);
     db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL');
     if (
@@ -315,6 +340,7 @@ export function openProfile(dir, options = {}) {
         .some((x) => x.name === 'nfa')
     )
       transaction(db, () => db.exec('ALTER TABLE entries ADD COLUMN nfa TEXT'));
+    if (schemaVersion < 5) migrateNfaHub(db);
     verify(db);
     stage('reopened');
     return db;

@@ -293,7 +293,7 @@ export function applyNfaCatalog(db, accounts, { now = Date.now(), baseUrl = nfaB
     seen.add(id);
     const title = nfaTitle(a);
     const price = Number.isFinite(Number(a?.price)) ? Number(a.price) : null;
-    const nfaJson = JSON.stringify(a);
+    let nfaJson = JSON.stringify(a);
     let entry = null;
     const mapped = mapGet.get('nfa:' + id);
     if (mapped) entry = entryGet.get(Number(mapped.value)) || null;
@@ -310,6 +310,18 @@ export function applyNfaCatalog(db, accounts, { now = Date.now(), baseUrl = nfaB
       continue;
     }
     if (!mapped) mapSet.run('nfa:' + id, String(entry.id));
+    if (entry.nfa) {
+      try {
+        const old = JSON.parse(entry.nfa);
+        const keep = {};
+        if (old.country !== undefined) keep.country = old.country;
+        if (old.steam_guard !== undefined) keep.steam_guard = old.steam_guard;
+        if (old.__detailAt) keep.__detailAt = old.__detailAt;
+        if (Object.keys(keep).length) nfaJson = JSON.stringify({ ...a, ...keep });
+      } catch {
+        /* битый JSON заменяем свежим */
+      }
+    }
     const oldPrice = entry.price === null ? null : Number(entry.price);
     const titleChanged = entry.title !== title;
     const priceChanged = oldPrice !== price;
@@ -396,4 +408,69 @@ export async function scanNfa(db, { fetchImpl = fetch, baseUrl = nfaBaseUrl(), s
   };
   db.prepare("INSERT INTO journal(key,value) VALUES('nfa-scan',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(JSON.stringify(result));
   return result;
+}
+
+// ---------- детали лота: страна и Steam Guard (нужны фильтрам и карточкам) ----------
+const detailFailures = new Map();
+export async function fetchNfaDetail(id, { baseUrl = nfaBaseUrl(), fetchImpl = fetch, signal } = {}) {
+  const url = new URL('/api/accounts/id/' + encodeURIComponent(id), baseUrl);
+  const res = await fetchImpl(url, {
+    headers: { accept: 'application/json', 'user-agent': 'lunverre-nfa-scan/1.0' },
+    signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(25000)]) : AbortSignal.timeout(25000),
+  });
+  if (!res.ok) throw new NfaError('HTTP ' + res.status, res.status);
+  const data = await res.json();
+  return data?.account ?? data;
+}
+
+export function missingNfaDetails(db, limit = 12) {
+  const ids = [];
+  const rows = db.prepare('SELECT id,nfa FROM entries WHERE nfa IS NOT NULL ORDER BY id DESC').iterate();
+  for (const row of rows) {
+    let raw;
+    try {
+      raw = JSON.parse(row.nfa);
+    } catch {
+      continue;
+    }
+    if (!raw || raw.__detailAt || (raw.country !== undefined && raw.country !== null && raw.steam_guard !== undefined && raw.steam_guard !== null)) continue;
+    if (detailFailures.get(raw.id) > Date.now() - 600000) continue;
+    ids.push({ accountId: Number(raw.id), entryId: row.id });
+    if (ids.length >= limit) break;
+  }
+  return ids;
+}
+
+export function applyNfaDetail(db, entryId, detail) {
+  const row = db.prepare('SELECT id,nfa FROM entries WHERE id=?').get(Number(entryId));
+  if (!row?.nfa) return false;
+  let raw;
+  try {
+    raw = JSON.parse(row.nfa);
+  } catch {
+    return false;
+  }
+  const merged = { ...raw, ...detail, __detailAt: Date.now() };
+  db.prepare('UPDATE entries SET nfa=? WHERE id=?').run(JSON.stringify(merged), row.id);
+  return true;
+}
+
+export async function refreshNfaDetails(db, { limit = 12, fetchImpl = fetch, baseUrl = nfaBaseUrl(), signal, log = () => {} } = {}) {
+  const queue = missingNfaDetails(db, limit);
+  let done = 0;
+  for (const item of queue) {
+    try {
+      const detail = await fetchNfaDetail(item.accountId, { baseUrl, fetchImpl, signal });
+      if (detail && typeof detail === 'object') {
+        applyNfaDetail(db, item.entryId, detail);
+        detailFailures.delete(item.accountId);
+        done += 1;
+      }
+    } catch (e) {
+      detailFailures.set(item.accountId, Date.now());
+      log('nfa detail ' + item.accountId + ': ' + (e?.message || e));
+    }
+    await sleep(120);
+  }
+  return done;
 }

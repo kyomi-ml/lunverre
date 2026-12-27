@@ -2,6 +2,36 @@ import { check, validPrefs, filterSorts } from '../shared.js';
 import { transaction } from './profile.js';
 import { deriveNfa, matchesNfa, hasNfaFilters, medianPrice, medianRubPerUsd, sortRows } from './nfa-match.js';
 import { readNfaRates } from './nfa.js';
+const numOrNull = (v) => (v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
+// Компактное представление NFA-лота для интерфейса (без тяжёлых игр и картинок).
+export function publicLot(raw, rates) {
+  if (!raw) return null;
+  const d = deriveNfa(raw, rates);
+  const n = numOrNull;
+  return {
+    usd: d.usd,
+    rubPerUsd: d.rubPerUsd,
+    level: n(raw.level),
+    hours: n(raw.total_hours),
+    gameCount: n(raw.game_count),
+    discount: n(raw.discount_percent),
+    inventoryValue: n(raw.inventory_value),
+    inventoryCount: n(raw.inventory_count),
+    elo: n(raw.cs2?.premier_rating),
+    medals: n(raw.cs2?.medals),
+    country: raw.country || null,
+    guard: raw.steam_guard || null,
+    payment: raw.has_payment_method === true,
+    vac: !!raw.vac_banned,
+    communityBan: !!raw.community_banned,
+    tradeBan: raw.trade_ban === true,
+    limited: !!raw.limited,
+    cs2Prime: !!raw.cs2_prime,
+    hasKnife: !!raw.has_knife,
+    online: raw.last_online || null,
+    url: 'https://nfaaccounts.com/account/' + raw.id,
+  };
+}
 export function preferences(db) {
   const { version, payload } = db.prepare('SELECT version,payload FROM settings WHERE id=1').get();
   return { version, prefs: validPrefs(JSON.parse(payload)) };
@@ -85,7 +115,7 @@ function pageMatches(db, params, scope) {
   const total = sorted.length;
   const pages = Math.max(1, Math.ceil(total / limit));
   const pageIndex = Math.min(pageNo, pages);
-  const rows = sorted.slice((pageIndex - 1) * limit, pageIndex * limit).map(({ r }) => ({
+  const rows = sorted.slice((pageIndex - 1) * limit, pageIndex * limit).map(({ r, raw }) => ({
     id: r.id,
     title: r.title,
     price: r.price,
@@ -95,6 +125,7 @@ function pageMatches(db, params, scope) {
     target: r.target,
     ts: r.ts,
     version: r.version,
+    lot: raw ? publicLot(raw, rates) : null,
   }));
   return { rows, limit, total, pages, page: pageIndex, median };
 }
@@ -121,8 +152,19 @@ export function page(db, params, scope) {
   const { total, priced } = db.prepare('SELECT count(*) total,count(price) priced' + from).get(...values);
   const pages = Math.max(1, Math.ceil(total / limit));
   const rows = db
-    .prepare('SELECT id,title,price,mark,watched,note,target,ts,version' + from + ' ORDER BY ' + order[sort] + ' LIMIT ? OFFSET ?')
+    .prepare('SELECT id,title,price,mark,watched,note,target,ts,version,nfa' + from + ' ORDER BY ' + order[sort] + ' LIMIT ? OFFSET ?')
     .all(...values, limit, (Math.min(pages, page) - 1) * limit);
+  const rates = readNfaRates(db);
+  for (const row of rows) {
+    let raw;
+    try {
+      raw = JSON.parse(row.nfa || 'null');
+    } catch {
+      raw = null;
+    }
+    row.lot = raw ? publicLot(raw, rates) : null;
+    delete row.nfa;
+  }
   const extra = filters.length ? ' AND ' : ' WHERE ';
   const median = priced
     ? db

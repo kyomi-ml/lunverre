@@ -9,7 +9,8 @@ import { archives } from './copies.js';
 import { check } from '../shared.js';
 import { overview, page, mutate, preferences } from './data.js';
 import { clearSecrets } from '../../src/secrets.js';
-import { scanNfa } from './nfa.js';
+import { scanNfa, refreshNfaDetails, missingNfaDetails } from './nfa.js';
+import * as nfaHub from './nfa-account.js';
 
 const web = fileURLToPath(new URL('../dist/', import.meta.url));
 const types = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
@@ -75,11 +76,24 @@ export async function serve(dir, port = 0, options = {}) {
     }
   }
   const nfaAbort = new AbortController();
+  let nfaHubBusy = false;
+  const nfaClient = nfaHub.nfaUserClient({ fetchImpl: options.nfaFetch, signal: nfaAbort.signal });
   async function nfaScanNow() {
     check(!nfaScanning, 'busy', 409);
     nfaScanning = true;
     try {
+      const beforeIds = new Set(
+        db
+          .prepare('SELECT id FROM entries')
+          .all()
+          .map((r) => r.id)
+      );
       const result = await scanNfa(db, { fetchImpl: options.nfaFetch, signal: nfaAbort.signal, log: options.nfaLog || (() => {}) });
+      try {
+        nfaHub.savedSearchAlerts(db, beforeIds);
+      } catch {
+        /* поиск мог измениться */
+      }
       nfaError = null;
       return result;
     } catch (e) {
@@ -140,6 +154,9 @@ export async function serve(dir, port = 0, options = {}) {
         }
         if (p === '/api/me') return send({ ...overview(db), revision, busy, lastError });
         if (p === '/api/nfa') {
+          if (q.view === 'accounts') return send(nfaHub.nfaAccountsView(db));
+          if (q.view === 'orders') return send(nfaHub.nfaOrdersView(db));
+          if (q.view === 'bonus') return send(nfaHub.nfaBonusView(db));
           let last = null;
           try {
             last = JSON.parse(db.prepare("SELECT value FROM journal WHERE key='nfa-scan'").get()?.value || 'null');
@@ -152,6 +169,7 @@ export async function serve(dir, port = 0, options = {}) {
             count: db.prepare("SELECT count(*) n FROM journal WHERE key LIKE 'nfa:%'").get().n,
             intervalMinutes: nfaIntervalMs ? Math.round(nfaIntervalMs / 60000) : 0,
             last,
+            detailsMissing: missingNfaDetails(db, 100000).length,
           });
         }
         if (p === '/api/copies') return send(copies.list());
@@ -238,9 +256,46 @@ export async function serve(dir, port = 0, options = {}) {
           return send({ ok: true });
         }
         if (p === '/api/nfa') {
-          check(payload.action === 'scan', 'missing', 404);
-          check(!busy, 'busy', 409);
-          return send({ ok: true, ...(await nfaScanNow()) });
+          const action = payload.action;
+          if (action === 'scan') {
+            check(!busy, 'busy', 409);
+            return send({ ok: true, ...(await nfaScanNow()) });
+          }
+          const withNfa = async (fn) => {
+            check(!nfaHubBusy, 'busy', 409);
+            nfaHubBusy = true;
+            try {
+              return await fn();
+            } finally {
+              nfaHubBusy = false;
+              changed();
+            }
+          };
+          let result;
+          if (action === 'account-add') result = await withNfa(() => nfaHub.addNfaAccount(db, payload.token, nfaClient));
+          else if (action === 'accounts-refresh') result = await withNfa(async () => ({ ok: true, ...(await nfaHub.refreshNfaAccounts(db, nfaClient)) }));
+          else if (action === 'account-priority') result = nfaHub.updateNfaAccountPriority(db, payload.id, payload.priority);
+          else if (action === 'account-remove') result = nfaHub.removeNfaAccount(db, payload.id);
+          else if (action === 'account-token') result = await withNfa(() => nfaHub.replaceNfaAccountToken(db, payload.id, payload.token, nfaClient));
+          else if (action === 'bonus') result = await withNfa(() => nfaHub.runNfaBonus(db, nfaClient));
+          else if (action === 'orders-sync') result = await withNfa(() => nfaHub.syncNfaOrders(db, nfaClient));
+          else if (action === 'orders-check') result = await withNfa(() => nfaHub.checkNfaOrders(db, nfaClient));
+          else if (action === 'order-refresh') result = await withNfa(() => nfaHub.refreshNfaOrder(db, nfaClient, payload.id));
+          else if (action === 'order-note') result = nfaHub.setNfaOrderNote(db, payload.id, payload.note);
+          else if (action === 'order-refund') result = await withNfa(() => nfaHub.refundNfaOrder(db, nfaClient, payload.id));
+          else if (action === 'order-candidates') result = await withNfa(() => nfaHub.replacementCandidates(db, nfaClient, payload.id, payload.search || ''));
+          else if (action === 'order-replace')
+            result = await withNfa(() => nfaHub.replaceNfaOrder(db, nfaClient, payload.id, payload.accountId, payload.note || ''));
+          else if (action === 'buy-preview') result = await withNfa(() => nfaHub.previewNfaBuyers(db, nfaClient, payload.id));
+          else if (action === 'buy') result = await withNfa(() => nfaHub.buyNfaAccount(db, nfaClient, payload.id, payload));
+          else if (action === 'details')
+            result = await withNfa(async () => ({
+              ok: true,
+              done: await refreshNfaDetails(db, { limit: Math.min(60, Number(payload.limit) || 20), fetchImpl: options.nfaFetch }),
+            }));
+          else check(false, 'missing', 404);
+          changed();
+          return send(result ?? { ok: true });
         }
         const result = p === '/api/record' ? addRecord(db, payload) : p === '/api/order' ? orderEdit(db, payload) : mutate(db, p.slice(5), payload);
         changed();
@@ -286,8 +341,42 @@ export async function serve(dir, port = 0, options = {}) {
   }
   const nfaFirst = nfaIntervalMs ? setTimeout(autoNfa, 1500) : null;
   const nfaTimer = nfaIntervalMs ? setInterval(autoNfa, nfaIntervalMs) : null;
+  let detailsBusy = false;
+  async function autoDetails() {
+    try {
+      if (closing || busy || nfaScanning || detailsBusy || preferences(db).prefs.paused) return;
+      detailsBusy = true;
+      const done = await refreshNfaDetails(db, { limit: 12, fetchImpl: options.nfaFetch, signal: nfaAbort.signal });
+      if (done) changed();
+    } catch {
+      /* детали догрузятся в следующий раз */
+    } finally {
+      detailsBusy = false;
+    }
+  }
+  const detailsTimer = nfaIntervalMs ? setInterval(autoDetails, 10000) : null;
+  let hubAutoBusy = false;
+  async function autoHub(kind) {
+    try {
+      if (closing || busy || nfaScanning || nfaHubBusy || hubAutoBusy || preferences(db).prefs.paused) return;
+      if (!db.prepare('SELECT 1 FROM nfa_accounts LIMIT 1').get()) return;
+      hubAutoBusy = true;
+      if (kind === 'bonus') await nfaHub.runNfaBonus(db, nfaClient);
+      else await nfaHub.checkNfaOrders(db, nfaClient);
+      changed();
+    } catch {
+      /* повторим через интервал */
+    } finally {
+      hubAutoBusy = false;
+    }
+  }
+  const bonusTimer = nfaIntervalMs ? setInterval(() => autoHub('bonus'), 30 * 60000) : null;
+  const hubOrdersTimer = nfaIntervalMs ? setInterval(() => autoHub('orders'), 30 * 60000) : null;
   nfaFirst?.unref?.();
   nfaTimer?.unref?.();
+  detailsTimer?.unref?.();
+  bonusTimer?.unref?.();
+  hubOrdersTimer?.unref?.();
   const server = {
     origin,
     token,
@@ -300,6 +389,9 @@ export async function serve(dir, port = 0, options = {}) {
       clearTimeout(stopAfter);
       if (nfaFirst) clearTimeout(nfaFirst);
       if (nfaTimer) clearInterval(nfaTimer);
+      if (detailsTimer) clearInterval(detailsTimer);
+      if (bonusTimer) clearInterval(bonusTimer);
+      if (hubOrdersTimer) clearInterval(hubOrdersTimer);
       nfaAbort.abort();
       closingTask = (async () => {
         for (const c of clients) c.end();

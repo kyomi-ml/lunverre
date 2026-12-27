@@ -17,8 +17,12 @@ import {
   ArrowDownRight,
   Archive,
   X,
+  RefreshCw,
+  ShoppingCart,
+  ExternalLink,
 } from 'lucide-react';
 import { useApp, useData, Dialog, MiniLine, api } from './core';
+import { BuyDialog } from './Nfa';
 import { relativePrice, filterNumbers, filterToggles, filterSorts } from '../shared';
 const num = (v: string) => (v.trim() === '' ? null : Number(v));
 function History({ id }: any) {
@@ -144,7 +148,9 @@ function Editor({ entry, close }: any) {
   );
 }
 export function Catalog({ section }: any) {
-  const { t, p, save, run, compare, setCompare, go, when, notify, data } = useApp();
+  const { t, p, save, run, compare, setCompare, go, when, notify, data, busy } = useApp();
+  const { result: scanner } = useData('nfa');
+  const [buy, setBuy] = useState<any>(null);
   const query = new URLSearchParams(location.search);
   const [q, setQ] = useState(query.get('q') || '');
   const urlQuery = query.get('q') || '';
@@ -305,7 +311,19 @@ export function Catalog({ section }: any) {
           <Plus />
           {t('Добавить', 'Add')}
         </button>
+        {(matches || section === 'catalog') && scanner && (
+          <button disabled={busy || scanner.scanning} onClick={() => run('nfa', { action: 'scan' })}>
+            <RefreshCw />
+            {scanner.scanning ? t('Идёт поиск…', 'Scanning…') : t('Проверить сейчас', 'Check now')}
+          </button>
+        )}
       </div>
+      {matches && scanner && (scanner.detailsMissing > 0 || scanner.last) && (
+        <small className="lotscan">
+          {scanner.last?.at ? t('Последний обход', 'Last scan') + ': ' + when(scanner.last.at) : ''}
+          {scanner.detailsMissing ? ' · ' + t('догружаю детали', 'loading details') + ': ' + scanner.detailsMissing : ''}
+        </small>
+      )}
       <div className="wrap saved">
         {p.savedSearches.map((s: any, i: number) => (
           <div className="wrap" key={i}>
@@ -412,6 +430,35 @@ export function Catalog({ section }: any) {
                     #{x.id} {x.mark === 'hidden' ? t('Скрыто', 'Hidden') : x.mark === 'bought' ? t('Куплено', 'Purchased') : ''}{' '}
                     {x.target !== null ? ' · ' + t('Цель', 'Target') + ' ' + money(x.target) : ''}
                   </small>
+                  {x.lot && (
+                    <span className="lotmeta">
+                      <b>{x.lot.usd != null ? '$' + x.lot.usd.toFixed(2) : '—'}</b>
+                      <span>{x.lot.rubPerUsd != null ? x.lot.rubPerUsd.toFixed(1) + ' ₽/$1' : '—'}</span>
+                      {x.lot.level != null && (
+                        <span>
+                          {t('ур.', 'lvl')} {x.lot.level}
+                        </span>
+                      )}
+                      {x.lot.hours != null && (
+                        <span>
+                          {Math.round(x.lot.hours)} {t('ч', 'h')}
+                        </span>
+                      )}
+                      {x.lot.gameCount != null && (
+                        <span>
+                          {x.lot.gameCount} {t('игр', 'games')}
+                        </span>
+                      )}
+                      {x.lot.country && <span>{x.lot.country}</span>}
+                      {x.lot.guard && <span>guard {x.lot.guard}</span>}
+                      {x.lot.vac && <span>VAC</span>}
+                      {x.lot.communityBan && <span>{t('комм. бан', 'community ban')}</span>}
+                      {x.lot.tradeBan && <span>trade ban</span>}
+                      {x.lot.limited && <span>limited</span>}
+                      {x.lot.cs2Prime && <span>CS2 Prime</span>}
+                      {x.lot.hasKnife && <span>{t('нож', 'knife')}</span>}
+                    </span>
+                  )}
                 </button>
                 {watch ? (
                   <div className="rowmeta">
@@ -451,6 +498,22 @@ export function Catalog({ section }: any) {
                       <I fill={on && key !== 'compare' ? 'currentColor' : 'none'} />
                     </button>
                   ))}
+                  {x.lot && (
+                    <button title={t('Купить', 'Buy')} aria-label={t('Купить', 'Buy') + ' · ' + x.title} onClick={() => setBuy(x)}>
+                      <ShoppingCart />
+                    </button>
+                  )}
+                  {x.lot && (
+                    <a
+                      href={x.lot.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      title={t('Открыть на сайте', 'Open on site')}
+                      aria-label={t('Открыть на сайте', 'Open on site')}
+                    >
+                      <ExternalLink />
+                    </a>
+                  )}
                 </div>
               </article>
             ))}
@@ -548,6 +611,7 @@ export function Catalog({ section }: any) {
           </div>
         </Dialog>
       )}
+      {buy && <BuyDialog entry={buy} close={() => setBuy(null)} />}
     </>
   );
 }

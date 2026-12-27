@@ -1127,3 +1127,72 @@ dialog.compare-sheet {
 .archive-form .primary {
   justify-self: end;
 }
+/* NFA Hub 2.5: восстановленные метрики лота и экраны аккаунтов, бонусов, заказов */
+.lotmeta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 10px;
+  margin-top: 4px;
+  font-size: 11px;
+  color: var(--dim, #aaa);
+  white-space: normal;
+}
+.lotmeta b {
+  color: #f2f2f2;
+  font-weight: 560;
+}
+.lotmeta span {
+  white-space: nowrap;
+}
+.lotscan {
+  display: block;
+  margin: -6px 0 12px;
+}
+.entry .wrap a[target='_blank'] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 7px;
+  min-height: 32px;
+  border-radius: 9px;
+  color: #b8b8b8;
+}
+.entry .wrap a[target='_blank']:hover {
+  color: white;
+  background: #ffffff12;
+}
+.cred-box {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  align-items: center;
+  margin-top: 4px;
+  font-size: 12px;
+}
+.cred-box code {
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: #ffffff0d;
+  overflow-wrap: anywhere;
+}
+.buyers {
+  border: 0;
+  margin: 12px 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.buyers legend {
+  padding: 0;
+  margin-bottom: 4px;
+}
+.buyers label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+.order-item .wrap {
+  justify-content: flex-start;
+  margin-top: 8px;
+}
