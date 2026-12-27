@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { openProfile } from '../lunverre/server/profile.js';
+import { page } from '../lunverre/server/data.js';
 import { applyNfaCatalog, applyNfaDetail, missingNfaDetails, scanNfa } from '../lunverre/server/nfa.js';
 import {
   nfaUserClient,
@@ -208,4 +209,23 @@ test('NFA · детали country/steam_guard переживают повтор�
   const raw = JSON.parse(row.nfa);
   assert.equal(raw.country, 'RU');
   assert.equal(raw.steam_guard, 'mobile');
+});
+
+test('NFA · полный скан убирает проданный лот из «Подходящих»', async (t) => {
+  const db = openFor(t);
+  applyNfaCatalog(db, [lot(71), lot(72)], { now: 1000 });
+  const fetchImpl = async (url) => {
+    const u = new URL(url);
+    if (u.pathname === '/api/accounts') {
+      return new Response(JSON.stringify({ accounts: [lot(71)], total: 1, pages: 1 }), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    throw new Error('unexpected ' + u.pathname);
+  };
+  const r = await scanNfa(db, { baseUrl: 'https://nfa.test', fetchImpl, rates: { USD: 1 } });
+  assert.equal(r.complete, true);
+  assert.equal(r.gone, 1);
+  const row = db.prepare("SELECT id,nfa FROM entries WHERE title LIKE '#72%'").get();
+  assert.ok(JSON.parse(row.nfa).__gone > 0);
+  assert.equal(page(db, { limit: 20 }, 'matches').total, 1);
+  assert.equal(page(db, { limit: 20 }, 'matches').rows[0].title.startsWith('#71'), true);
 });

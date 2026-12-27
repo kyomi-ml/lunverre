@@ -432,6 +432,7 @@ export function Catalog({ section }: any) {
                   </small>
                   {x.lot && (
                     <span className="lotmeta">
+                      {x.lot.gone && <span className="sold">{t('снят с продажи', 'no longer available')}</span>}
                       <b>{x.lot.usd != null ? '$' + x.lot.usd.toFixed(2) : '—'}</b>
                       <span>{x.lot.rubPerUsd != null ? x.lot.rubPerUsd.toFixed(1) + ' ₽/$1' : '—'}</span>
                       {x.lot.level != null && (
@@ -498,7 +499,7 @@ export function Catalog({ section }: any) {
                       <I fill={on && key !== 'compare' ? 'currentColor' : 'none'} />
                     </button>
                   ))}
-                  {x.lot && (
+                  {x.lot && !x.lot.gone && (
                     <button title={t('Купить', 'Buy')} aria-label={t('Купить', 'Buy') + ' · ' + x.title} onClick={() => setBuy(x)}>
                       <ShoppingCart />
                     </button>

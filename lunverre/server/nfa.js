@@ -341,6 +341,27 @@ export function applyNfaCatalog(db, accounts, { now = Date.now(), baseUrl = nfaB
   return { added, updated, unchanged };
 }
 
+// Полный обход не вернул лот: он куплен или снят с продажи. Не удаляем запись,
+// чтобы сохранить историю и заметки, но помечаем её и убираем из «Подходящих».
+export function markMissingNfa(db, seen, now = Date.now()) {
+  let gone = 0;
+  const rows = db.prepare('SELECT id,nfa FROM entries WHERE nfa IS NOT NULL').all();
+  const update = db.prepare('UPDATE entries SET nfa=? WHERE id=?');
+  for (const row of rows) {
+    let raw;
+    try {
+      raw = JSON.parse(row.nfa);
+    } catch {
+      continue;
+    }
+    if (!raw || seen.has(Number(raw.id)) || raw.__gone) continue;
+    raw.__gone = now;
+    update.run(JSON.stringify(raw), row.id);
+    gone += 1;
+  }
+  return gone;
+}
+
 export function readNfaRates(db) {
   try {
     const j = JSON.parse(db.prepare("SELECT value FROM journal WHERE key='nfa-rates'").get()?.value || 'null');
@@ -394,13 +415,19 @@ export async function scanNfa(db, { fetchImpl = fetch, baseUrl = nfaBaseUrl(), s
     }
   }
   const fetched = await fetchNfaCatalog({ baseUrl, fetchImpl, signal, log });
-  const summary = transaction(db, () => applyNfaCatalog(db, fetched.accounts, { baseUrl }));
+  const seen = new Set(fetched.accounts.map((a) => Number(a.id)));
+  const summary = transaction(db, () => {
+    const applied = applyNfaCatalog(db, fetched.accounts, { baseUrl });
+    const gone = fetched.complete ? markMissingNfa(db, seen, started) : 0;
+    return { ...applied, gone };
+  });
   const result = {
     at: Date.now(),
     durationMs: Date.now() - started,
     added: summary.added,
     updated: summary.updated,
     unchanged: summary.unchanged,
+    gone: summary.gone,
     total: fetched.accounts.length,
     available: fetched.total,
     slices: fetched.slices,

@@ -49,6 +49,8 @@ export function hasNfaFilters(f) {
 }
 
 export function matchesNfa(raw, f, rates, now = Date.now()) {
+  // Купленные и снятые с продажи лоты не должны попадать в «Подходящие».
+  if (raw?.__gone || (raw?.status && raw.status !== 'available')) return false;
   const d = deriveNfa(raw, rates);
   const g = (x) => x !== null && x !== undefined && Number.isFinite(Number(x));
   const country = splitFilterList(f.country).map((x) => x.toUpperCase());

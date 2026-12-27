@@ -1196,3 +1196,6 @@ dialog.compare-sheet {
   justify-content: flex-start;
   margin-top: 8px;
 }
+.lotmeta .sold {
+  color: #ffb37a;
+}

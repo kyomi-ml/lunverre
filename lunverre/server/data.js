@@ -29,6 +29,7 @@ export function publicLot(raw, rates) {
     cs2Prime: !!raw.cs2_prime,
     hasKnife: !!raw.has_knife,
     online: raw.last_online || null,
+    gone: !!raw.__gone || (!!raw.status && raw.status !== 'available'),
     url: 'https://nfaaccounts.com/account/' + raw.id,
   };
 }
