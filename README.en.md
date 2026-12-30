@@ -1,13 +1,23 @@
-[![Lunverre for Windows](media/cover.png)](https://github.com/kyomi-ml/lunverre/releases/download/v3.1.0/Lunverre-3.1.0-Preview.mp4)
+[![Lunverre for Windows](media/cover.png)](https://github.com/kyomi-ml/lunverre/releases/tag/v3.2.0)
 
-# Lunverre 3.1.0
+# Lunverre 3.2.0
 
 A private Windows catalog for things you're comparing. Enter a price, note what's included, set a target and compare three options side by side. Prices come from your own entries or the built-in nfaaccounts.com NFA account scanner. No account is required.
 
-**[Download portable EXE](https://github.com/kyomi-ml/lunverre/releases/download/v3.1.0/Lunverre-3.1.0-Portable.exe)** · **[Download MSI](https://github.com/kyomi-ml/lunverre/releases/download/v3.1.0/Lunverre-3.1.0-x64.msi)** · [32-second film with sound](https://github.com/kyomi-ml/lunverre/releases/download/v3.1.0/Lunverre-3.1.0-Preview.mp4) · [Русский](README.md)
+**[Download the MSI](https://github.com/kyomi-ml/lunverre/releases/download/v3.2.0/Lunverre-3.2.0-x64.msi)** · **[Portable EXE](https://github.com/kyomi-ml/lunverre/releases/download/v3.2.0/Lunverre-3.2.0-Portable.exe)** · [Video from 3.1](https://github.com/kyomi-ml/lunverre/releases/download/v3.1.0/Lunverre-3.1.0-Preview.mp4) · [Русский](README.md)
 
 > [!IMPORTANT]
-> The per-user MSI replaces NFA Hub 2.5.0. Only selected local data carries over. The NFA account catalog scanner reads nfaaccounts.com, and the NFA Hub 2.5 account tools are back: user_token accounts, bonuses, orders, refunds, and purchases. Back up the entire old profile and its key first. Both packages use a local signing certificate, so Windows may report an unknown publisher. Check the [SHA-256 list](https://github.com/kyomi-ml/lunverre/releases/download/v3.1.0/Lunverre-SHA256SUMS.txt) before running them.
+> **Before opening 3.2.0**, quit Lunverre from the tray and save a separate copy of the entire profile, including its keys. Both packages use `%LOCALAPPDATA%\NFAHub\data` by default. Windows encrypts the 3.0 or 3.1 database on first use. Older releases require the original copy to roll back.
+>
+> The per-user MSI replaces NFA Hub 2.5.0. Only selected local data carries over. The NFAACCOUNTS.com catalog, accounts, bonuses, orders, refunds and purchases remain in the app. Both packages use a local signing certificate, so Windows may report an unknown publisher. Check the [SHA-256 list](https://github.com/kyomi-ml/lunverre/releases/download/v3.2.0/Lunverre-SHA256SUMS.txt) before running them.
+
+## What's new in 3.2.0
+
+- Check database encryption in System. Windows protects the key under your user account.
+- Lunverre checks the backup before restoring it and saves the previous state. Migration stops if the database structure is unsupported or the key is damaged.
+- Incomplete scans keep missing listings at their previous status. Private order details stay out of list responses and hide after 30 seconds, on focus loss or when leaving the page.
+
+[Release notes](https://github.com/kyomi-ml/lunverre/releases/tag/v3.2.0) · [Audit report](docs/AUDIT-3.2.0.md) · [Offline guide in Russian](https://github.com/kyomi-ml/lunverre/releases/download/v3.2.0/Lunverre-3.2.0-Guide.html)
 
 [![Product tour with sample camera data](media/tour.gif)](https://github.com/kyomi-ml/lunverre/releases/download/v3.1.0/Lunverre-3.1.0-Preview.mp4)
 
@@ -20,6 +30,8 @@ A private Windows catalog for things you're comparing. Enter a price, note what'
 
 ### NFA account scanner
 
+**Known issue in 3.2.0.** Authorization when placing an order on NFAACCOUNTS.com remains unresolved. Error handling was tested with simulated responses. Live payments, refunds and replacements were not tested.
+
 Use «Check now» on Matches or Catalog. The scanner also loads lot details (country, Steam Guard); cards show balance in $, price per $1, level, hours and flags. System → «NFA accounts» → «Scan now» remains available. The scanner reads the public nfaaccounts.com catalog and adds entries to Catalog: `#id · persona`, price and a note with balance, level, hours, country, Steam Guard and flags. Link a free `user_token` in Accounts (stored via DPAPI), claim bonuses in Bonuses, and use «Check statuses», refunds, replacement and notes in Orders; the lot card has a Buy action. Auto-scan is on by default (every 10 minutes); `LUNVERRE_NFA_SCAN=0` disables it, `LUNVERRE_NFA_SCAN_INTERVAL_MIN` changes the interval, `NFA_BASE_URL` changes the source.
 
 ## Storage and recovery
@@ -28,10 +40,10 @@ Both packages normally share `%LOCALAPPDATA%\NFAHub\data`. The portable program 
 
 ```powershell
 $env:LUNVERRE_DATA = Join-Path $env:LOCALAPPDATA 'Lunverre\Trial'
-& .\Lunverre-3.1.0-Portable.exe
+& .\Lunverre-3.2.0-Portable.exe
 ```
 
-Create a backup in System. The live SQLite database and exported JSON are readable on disk. Encrypted backups rely on the current Windows user and a separate key. Keep the profile and keys private. Restoring an old backup replaces current data with supported fields. There is no reverse sync to 2.5.0.
+Create a backup in System. Version 3.2.0 encrypts the working database on first launch on Windows. Keep a separate copy of the original profile before upgrading. Keep the new database and its `lunverre.key` together under the same Windows account. JSON exports remain readable on disk. Encrypted backups have their own key. Restoring an old backup replaces current data with supported fields. There is no reverse sync to 2.5.0.
 
 ## Development
 
