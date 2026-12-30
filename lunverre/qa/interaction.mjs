@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
-import { chromium } from '@playwright/test';
+import { launchBrowser } from './browser.mjs';
 import { openProfile } from '../server/profile.js';
 import { mutate } from '../server/data.js';
 import { serve } from '../server/index.js';
@@ -12,7 +12,7 @@ for (let i = 1; i <= 130; i++) mutate(db, 'entry', { title: 'Item ' + i, price: 
 for (let i = 0; i < 60; i++) db.prepare('INSERT INTO records VALUES (?,?,?,?,?)').run('orders', String(300 + i), 'Завершён', 4200, Date.now() + i);
 db.close();
 const s = await serve(dir),
-  browser = await chromium.launch({ channel: 'chrome' });
+  browser = await launchBrowser();
 const p = await browser.newPage({ viewport: { width: 1366, height: 768 } });
 const errors = [];
 p.setDefaultTimeout(7500);

@@ -15,7 +15,6 @@ import {
   Eye,
   EyeOff,
   ShieldCheck,
-  DatabaseBackup,
   Search,
 } from 'lucide-react';
 import { GlassLayer } from '../../web/src/components/liquid-glass';

@@ -10,6 +10,7 @@ Lunverre ships the following components. The portable and installed programs ext
 | Tailwind CSS | [Tailwind Labs](https://github.com/tailwindlabs/tailwindcss) | tailwindcss.txt |
 | Lucide icons | [Lucide](https://lucide.dev/license) | lucide-react.txt |
 | Node.js | [Node.js contributors](https://github.com/nodejs/node) | Node.txt, including third-party notices |
+| SQLite3 Multiple Ciphers and Node bindings | [better-sqlite3-multiple-ciphers](https://github.com/m4heshd/better-sqlite3-multiple-ciphers) and [Node-API](https://github.com/nodejs/node-addon-api) | better-sqlite3-multiple-ciphers.txt, node-addon-api.txt |
 | Microsoft Edge WebView2 | [Microsoft](https://www.nuget.org/packages/Microsoft.Web.WebView2) | LICENSE.txt, NOTICE.txt |
 
 The source tree retains the original MIT notices for Liquid Glass and Jakub Antalik’s glass wave renderer. Local changes adapt rendering and motion to Lunverre. The Microsoft Evergreen bootstrapper is included for installations without a compatible WebView2 Runtime. Microsoft terms apply to that component.

@@ -17,7 +17,6 @@ import {
   PencilLine,
   Target,
   Check,
-  ChevronRight,
 } from 'lucide-react';
 const token = location.hash.slice(1) || sessionStorage.getItem('access') || '';
 if (location.hash) {
@@ -32,7 +31,7 @@ export async function api(path: string, body?: unknown, signal?: AbortSignal) {
     body: body ? JSON.stringify(body) : undefined,
     signal,
   });
-  if (!r.ok) throw Error((await r.json()).error);
+  if (!r.ok) throw Error((await r.json()).error || 'operation_failed');
   return r.json();
 }
 export const names: Record<string, string[]> = {
@@ -128,8 +127,8 @@ export function useData(route: string) {
       .then((result) => {
         if (!c.signal.aborted) set({ route, result });
       })
-      .catch(() => {
-        if (!c.signal.aborted) set({ route, error: true });
+      .catch((e) => {
+        if (!c.signal.aborted) set({ route, error: true, reason: e.message });
       });
     return () => c.abort();
   }, [route, data.revision, attempt]);
@@ -139,7 +138,14 @@ export function useData(route: string) {
         <p role="status">
           {state.route === route && state.error ? (
             <>
-              {t('Не удалось загрузить данные', 'Could not load data')} <button onClick={() => retry((x) => x + 1)}>{t('Повторить', 'Retry')}</button>
+              {state.reason === 'busy'
+                ? t('Другая операция ещё выполняется.', 'Another operation is in progress.')
+                : state.reason === 'denied'
+                  ? t('Сеанс завершён. Откройте приложение заново.', 'Session expired. Reopen the app.')
+                  : state.reason === 'invalid_sort'
+                    ? t('Выберите другую сортировку.', 'Choose a different sort order.')
+                    : t('Не удалось загрузить данные. Проверьте соединение.', 'Could not load data. Check your connection.')}{' '}
+              <button onClick={() => retry((x) => x + 1)}>{t('Повторить', 'Retry')}</button>
             </>
           ) : (
             t('Загрузка…', 'Loading…')

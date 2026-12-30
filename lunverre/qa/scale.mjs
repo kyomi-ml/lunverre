@@ -1,13 +1,13 @@
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
-import { chromium } from '@playwright/test';
+import { launchBrowser } from './browser.mjs';
 import { openProfile } from '../server/profile.js';
 import { mutate } from '../server/data.js';
 import { serve } from '../server/index.js';
 import { sections } from '../shared.js';
 fs.mkdirSync('build/validation', { recursive: true });
-const browser = await chromium.launch({ channel: 'chrome' });
-const report = { checked: 0, critical: [], focus: [], unlabelled: {} };
+const browser = await launchBrowser();
+const report = { checked: 0, critical: [], focus: [], unlabelled: {}, transitions: [] };
 try {
   for (const [lang, scale] of [
     ['ru', 1.25],
@@ -43,6 +43,25 @@ try {
           report.checked++;
         }
         await p.setViewportSize({ width: 1024, height: 690 });
+      }
+      await p.goto(s.origin + '?tab=catalog#' + s.token);
+      const input = p.locator('.search input').first();
+      await input.fill('A very long');
+      await p.locator('.entry .title').first().waitFor();
+      for (const factor of [1, 1.25, 1.5, 2, 1]) {
+        await cdp.send('Emulation.setDeviceMetricsOverride', {
+          width: Math.round(1600 / factor),
+          height: Math.round(1000 / factor),
+          deviceScaleFactor: factor,
+          mobile: false,
+        });
+        await p.waitForFunction((dpr) => devicePixelRatio === dpr, factor);
+        await p.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+        assert.equal(await input.inputValue(), 'A very long');
+        assert.ok(await input.evaluate((el) => el === document.activeElement));
+        assert.ok(await p.locator('.entry .title').first().isVisible());
+        assert.ok(await p.evaluate(() => [...document.querySelectorAll('main,header')].every((el) => el.scrollWidth <= el.clientWidth + 1)));
+        report.transitions.push([lang, factor]);
       }
     } finally {
       await p.close();

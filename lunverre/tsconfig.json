@@ -6,6 +6,8 @@
     "jsx": "react-jsx",
     "allowJs": true,
     "noEmit": true,
+    "strict": true,
+    "noUnusedLocals": true,
     "skipLibCheck": true,
     "lib": ["ESNext", "DOM", "DOM.Iterable"]
   },

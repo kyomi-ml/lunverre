@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
-import { chromium } from '@playwright/test';
+import { launchBrowser } from './browser.mjs';
 import { openProfile } from '../server/profile.js';
 import { mutate } from '../server/data.js';
 import { serve } from '../server/index.js';
@@ -11,7 +11,7 @@ mutate(db, 'prefs', { version: 1, patch: { welcome: false, autoBackup: false } }
 for (let i = 1; i <= 128; i++) mutate(db, 'entry', { title: 'Entry ' + i, watched: 1, price: i });
 db.close();
 const s = await serve(dir);
-const browser = await chromium.launch({ channel: 'chrome' });
+const browser = await launchBrowser();
 const p = await browser.newPage({ viewport: { width: 1366, height: 768 } });
 const errors = [];
 p.on('pageerror', (e) => errors.push(e.name));

@@ -1,4 +1,4 @@
-param([ValidateSet('Measure','Starts','Idle')][string]$Mode='Measure')
+param([ValidateSet('Measure','Starts','Idle','Shell')][string]$Mode='Measure')
 $ErrorActionPreference='Stop'
 function Get-ProcessTreeSample([int]$Root) {
   $all=Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId
@@ -25,7 +25,7 @@ function Get-Summary([int[]]$Values){
 Push-Location (Join-Path $PSScriptRoot '..\..')
 $old=$env:LUNVERRE_QA_ID
 try {
-  $exe=Get-Item dist/Lunverre-3.1.0-Portable.exe
+  $exe=Get-Item dist/Lunverre-3.2.0-Portable.exe
   $hash=(Get-FileHash $exe).Hash
   $out=New-Item -ItemType Directory -Force build/validation
   $env:LUNVERRE_QA_ID=[guid]::NewGuid().ToString('N')
@@ -33,6 +33,19 @@ try {
   $log="$dir/metrics.txt"
   $result=[ordered]@{sha256=$hash;mode=$Mode}
   switch($Mode){
+    'Shell'{
+      $p=Start-Process -FilePath $exe.FullName -ArgumentList '--verify','--shell' -PassThru -WindowStyle Hidden
+      if(!$p.WaitForExit(60000) -or $p.ExitCode){throw "Shell test failed. See $dir"}
+      $lines=Get-Content $log
+      if($lines -notcontains 'restore ok'){throw 'Window did not return from tray'}
+      if(!(($lines -match '^screens ')[0] -match '^screens (\d+) dpi (\d+)$')){throw 'Display metrics missing'}
+      $result.screens=[int]$Matches[1]
+      $result.dpi=[int]$Matches[2]
+      if(!(($lines -match '^notice ')[0] -match '^notice 1 shown (True|False)$')){throw 'Tray notice not submitted'}
+      $result.noticeSubmitted=$true
+      $result.balloonShown=($Matches[1] -eq 'True')
+      $result.restored=$true
+    }
     'Idle'{
       $p=Start-Process -FilePath $exe.FullName -ArgumentList '--verify','--idle' -PassThru -WindowStyle Hidden
       $timer=[Diagnostics.Stopwatch]::StartNew()

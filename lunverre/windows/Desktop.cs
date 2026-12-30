@@ -18,6 +18,8 @@ internal sealed class Desktop : Form {
     string address, origin;
     bool exit, quitOnClose, browser, ready, verifying;
     int ticks;
+    int testNotices;
+    bool testBalloonShown;
 
     [DllImport("dwmapi.dll")]
     static extern int DwmSetWindowAttribute(IntPtr hwnd,int attr,ref int value,int size);
@@ -48,6 +50,15 @@ internal sealed class Desktop : Form {
         if(WindowState==FormWindowState.Maximized){WindowState=FormWindowState.Normal;return;}
         MaximizedBounds=Screen.FromControl(this).WorkingArea;
         WindowState=FormWindowState.Maximized;
+    }
+    // Only user clicks on known HTTPS paths can leave the local WebView.
+    static string ExternalLink(string value) {
+        Uri link;
+        if(!Uri.TryCreate(value,UriKind.Absolute,out link) || link.Scheme!=Uri.UriSchemeHttps ||
+            !link.IsDefaultPort || link.Host!="nfaaccounts.com" || link.UserInfo.Length!=0 ||
+            link.Query.Length!=0 || link.Fragment.Length!=0) return null;
+        if(!System.Text.RegularExpressions.Regex.IsMatch(link.AbsolutePath,@"^/(account/[0-9]+|dashboard/orders(/[a-zA-Z0-9_-]+)?)/?$"))return null;
+        return "https://nfaaccounts.com"+link.AbsolutePath;
     }
     static bool IsStartup(string value,string executable,bool legacy) {
         if(String.IsNullOrWhiteSpace(value))return false;
@@ -126,7 +137,7 @@ internal sealed class Desktop : Form {
                 client.Proxy=null;
                 string result=await client.DownloadStringTaskAsync(candidate+"/api/health");
                 var check=new System.Web.Script.Serialization.JavaScriptSerializer().Deserialize<System.Collections.Generic.Dictionary<string,object>>(result);
-                if(!Object.Equals(check["ready"],true)||!Object.Equals(check["appVersion"],"3.1.0")||!Object.Equals(check["apiVersion"],3)||!Object.Equals(check["instanceId"],id.ToString()))throw new InvalidDataException();
+                if(!Object.Equals(check["ready"],true)||!Object.Equals(check["appVersion"],"3.2.0")||!Object.Equals(check["apiVersion"],3)||!Object.Equals(check["instanceId"],id.ToString()))throw new InvalidDataException();
             }
             address=reply[0];origin=candidate;
             return;
@@ -137,6 +148,7 @@ internal sealed class Desktop : Form {
         switch(ErrorCode){
             case "disk_full":case "ENOSPC":return "Недостаточно места для проверки и переноса данных. Освободите место на диске.";
             case "profile_in_use":return "Этот профиль уже открыт. Завершите другое приложение или сервер.";
+            case "profile_key":return "Не удалось открыть защищённую базу. Проверьте файл lunverre.key, целостность данных и учётную запись Windows. Сохраните исходные файлы.";
             case "source_changed":return "Исходная база изменилась во время переноса. Завершите прежнее приложение, проверьте доступ к исходной базе и повторите запуск.";
             case "EADDRINUSE":return "Настроенный локальный порт занят. Закройте прежний сервер либо проверьте PORT.";
             case "ambiguous_profile":return "Для переноса нужен локальный профиль одного пользователя.";
@@ -168,6 +180,11 @@ internal sealed class Desktop : Form {
     }
     // Persist only window geometry, never server URLs or navigation data.
     string BoundsFile { get {return Path.Combine(Launcher.Home,"window.txt");} }
+    static Rectangle FitWindow(Rectangle saved,Rectangle area,Size minimum) {
+        int w=Math.Min(area.Width,Math.Max(minimum.Width,saved.Width));
+        int h=Math.Min(area.Height,Math.Max(minimum.Height,saved.Height));
+        return new Rectangle(Math.Max(area.Left,Math.Min(saved.Left,area.Right-w)),Math.Max(area.Top,Math.Min(saved.Top,area.Bottom-h)),w,h);
+    }
     void LoadBounds(){
         try{
             if(!File.Exists(BoundsFile))return;
@@ -177,9 +194,8 @@ internal sealed class Desktop : Form {
             Rectangle saved=new Rectangle(n[0],n[1],n[2],n[3]);
             Rectangle area=Screen.FromRectangle(saved).WorkingArea;
             if(!area.IntersectsWith(saved)||n[2]<MinimumSize.Width||n[3]<MinimumSize.Height)return;
-            int w=Math.Min(n[2],area.Width),h=Math.Min(n[3],area.Height);
             StartPosition=FormStartPosition.Manual;
-            Bounds=new Rectangle(Math.Max(area.Left,Math.Min(saved.Left,area.Right-w)),Math.Max(area.Top,Math.Min(saved.Top,area.Bottom-h)),w,h);
+            Bounds=FitWindow(saved,area,MinimumSize);
             if(n[4]==1)Zoom();
         }catch(Exception){}
     }
@@ -219,7 +235,12 @@ internal sealed class Desktop : Form {
         tray.ContextMenuStrip=menu;
         tray.DoubleClick+=delegate { Reveal(); };
         tray.BalloonTipClicked+=delegate { Reveal(); if(!browser && ready)view.CoreWebView2.PostWebMessageAsString("notifications"); };
-        tray.Visible=true;
+        if(Launcher.Verify && (Launcher.Mode=="probe" || Launcher.Mode=="shell" || Launcher.Mode=="measure" || Launcher.Mode=="idle")){
+            ShowInTaskbar=false;
+            Opacity=0;
+        }
+        if(Launcher.Mode!="probe")tray.Visible=true;
+        if(Launcher.Mode=="shell")tray.BalloonTipShown+=delegate {testBalloonShown=true;};
         timer.Tick+=delegate {
             if (Launcher.Activate.WaitOne(0)) Reveal();
             if (Launcher.Verify && Launcher.Mode!="idle" && ++ticks>360) { Quit();return; }
@@ -239,7 +260,7 @@ internal sealed class Desktop : Form {
     void Quit(){requestedQuit=true;Close();}
     async void ConfirmExit(){
         try{
-            string dirty=await view.ExecuteScriptAsync("!!document.querySelector('dialog[open] form,dialog[open] textarea,.editing,.progress')");
+            string dirty=await view.ExecuteScriptAsync("!!document.querySelector('dialog[open] form,dialog[open] textarea,dialog[open] input[type=password],.editing,.progress')");
             if(dirty=="true"){
                 Reveal();
                 if(MessageBox.Show(this,"Есть несохранённые изменения или незавершённая операция. Выйти из Lunverre?","Lunverre",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes){requestedQuit=false;return;}
@@ -289,6 +310,7 @@ internal sealed class Desktop : Form {
             info.EnvironmentVariables.Remove("NODE_OPTIONS");
             if(Launcher.Verify){
                 info.EnvironmentVariables["LUNVERRE_PORT"]="0";
+                info.EnvironmentVariables["LUNVERRE_NFA_SCAN"]="0";
                 info.EnvironmentVariables["LUNVERRE_DATA"]=Path.Combine(Launcher.Home,"data");
             }
             node=Process.Start(info);
@@ -317,7 +339,14 @@ internal sealed class Desktop : Form {
                 core.Settings.AreDevToolsEnabled=false;
                 core.Settings.AreDefaultContextMenusEnabled=false;
                 core.NavigationStarting+=(s,e)=>{if(!e.Uri.StartsWith(origin+"/",StringComparison.Ordinal))e.Cancel=true;};
-                core.NewWindowRequested+=(s,e)=>{e.Handled=true;};
+                core.NewWindowRequested+=(s,e)=>{
+                    e.Handled=true;
+                    if(!e.IsUserInitiated || Launcher.Verify)return;
+                    string destination=ExternalLink(e.Uri);
+                    if(destination==null)return;
+                    try{Process.Start(new ProcessStartInfo(destination){UseShellExecute=true});}
+                    catch(System.ComponentModel.Win32Exception){core.PostWebMessageAsString("external:error");}
+                };
                 core.ProcessFailed+=(s,e)=>{if(e.ProcessFailedKind==CoreWebView2ProcessFailedKind.BrowserProcessExited||e.ProcessFailedKind==CoreWebView2ProcessFailedKind.RenderProcessExited)BeginInvoke(new Action(()=>Recover(true)));};
                 core.WebMessageReceived+=(s,e)=>{
                     if(!e.Source.StartsWith(origin+"/",StringComparison.Ordinal))return;
@@ -325,7 +354,7 @@ internal sealed class Desktop : Form {
                     try{key=e.TryGetWebMessageAsString();}catch(ArgumentException){return;}
                     if(key=="background:paused"||key=="background:running"){backgroundPaused=key=="background:paused";return;}
                     if(key=="startup:read"||key=="startup:on"||key=="startup:off"){Startup(key);return;}
-                    if(key=="notice"){if(!Visible&&!Launcher.Verify)tray.ShowBalloonTip(3000,"Lunverre","В центре уведомлений есть изменения",ToolTipIcon.None);return;}
+                    if(key=="notice"){ShowNotice();return;}
                     if(key=="close"){BeginInvoke(new Action(Close));return;}
                     if(key=="min"){WindowState=FormWindowState.Minimized;return;}
                     if(key=="zoom"){Zoom();return;}
@@ -349,6 +378,44 @@ internal sealed class Desktop : Form {
         }
     }
     protected override bool ShowWithoutActivation {get{return Launcher.Verify;}}
+    void ShowNotice(){
+        if(Visible || !tray.Visible || exit || closing || !ready || failed || (Launcher.Verify && Launcher.Mode!="shell"))return;
+        try {
+            tray.ShowBalloonTip(3000,Launcher.Verify?"Lunverre · QA":"Lunverre",Launcher.Verify?"Проверка уведомлений":"В центре уведомлений есть изменения",ToolTipIcon.None);
+            if(Launcher.Verify)testNotices++;
+        }catch(System.ComponentModel.Win32Exception){
+            // The journal remains the source of truth when Explorer is restarting.
+            if(Launcher.Verify)throw;
+        }
+    }
+    async Task TestShell(){
+        await WaitForPage();
+        if(!tray.Visible || !Visible)throw new InvalidOperationException();
+        foreach(var area in new[]{new Rectangle(-1920,0,1920,1040),new Rectangle(0,-960,1280,920),new Rectangle(0,0,800,540)}){
+            if(!area.Contains(FitWindow(new Rectangle(1400,950,1870,1300),area,MinimumSize)))throw new InvalidDataException();
+            if(!area.Contains(FitWindow(new Rectangle(-2150,-2200,320,240),area,MinimumSize)))throw new InvalidDataException();
+        }
+        LogMetric("screens "+Screen.AllScreens.Length+" dpi "+DeviceDpi);
+        ShowNotice();
+        if(testNotices!=0)throw new InvalidDataException();
+        var saved=Bounds;
+        Close();
+        await Task.Delay(350);
+        if(Visible||!tray.Visible||node.HasExited)throw new InvalidOperationException();
+        using(var client=new System.Net.WebClient()){
+            client.Proxy=null;
+            client.Headers.Add("X-Lunverre",new Uri(address).Fragment.Substring(1));
+            client.Headers.Add("Content-Type","application/json");
+            await client.UploadStringTaskAsync(origin+"/api/entry","POST","{\"title\":\"QA\"}");
+        }
+        for(int i=0;i<80 && !testBalloonShown;i++)await Task.Delay(100);
+        if(testNotices!=1)throw new InvalidDataException();
+        LogMetric("notice "+testNotices+" shown "+testBalloonShown);
+        Reveal();
+        await Task.Delay(400);
+        if(!Visible||Bounds!=saved||node.HasExited||!File.Exists(BoundsFile))throw new InvalidOperationException();
+        LogMetric("restore ok");
+    }
     void LogMetric(string text) {
         File.AppendAllText(Path.Combine(Launcher.Home,"metrics.txt"),text+Environment.NewLine);
     }
@@ -362,6 +429,9 @@ internal sealed class Desktop : Form {
     async Task Measure(){
         await WaitForPage();
         LogMetric("open "+Launcher.Elapsed.ElapsedMilliseconds);
+        if(ExternalLink("https://nfaaccounts.com/dashboard/orders")==null || ExternalLink("https://nfaaccounts.com/account/12")==null ||
+            ExternalLink("https://example.org/account/12")!=null || ExternalLink("http://nfaaccounts.com/account/12")!=null ||
+            ExternalLink("https://nfaaccounts.com/account/12?extra=1")!=null)throw new InvalidOperationException();
         if(Launcher.Mode=="probe")return;
         if(!IsStartup("\"C:\\App\\NFA-Hub-App.exe\"","C:\\App\\Lunverre.exe",true)||IsStartup(null,Application.ExecutablePath,true)||IsStartup("C:\\Elsewhere\\NFA-Hub.exe","C:\\App\\Lunverre.exe",true))throw new InvalidOperationException();
         await Task.Delay(2400);
@@ -416,6 +486,7 @@ internal sealed class Desktop : Form {
     }
     async void VerifyWindow(){
         try{
+            if(Launcher.Mode=="shell"){await TestShell();Launcher.Passed=true;return;}
             if(Launcher.Mode!="verify"){await Measure();Launcher.Passed=true;return;}
             await Task.Delay(600);
             string start=await view.ExecuteScriptAsync("!!document.querySelector('.hero')");

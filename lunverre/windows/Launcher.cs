@@ -11,8 +11,8 @@ using System.Diagnostics;
 [assembly: AssemblyTitle("Lunverre")]
 [assembly: AssemblyProduct("Lunverre")]
 [assembly: AssemblyCompany("Lunverre")]
-[assembly: AssemblyVersion("3.1.0.0")]
-[assembly: AssemblyFileVersion("3.1.0.0")]
+[assembly: AssemblyVersion("3.2.0.0")]
+[assembly: AssemblyFileVersion("3.2.0.0")]
 
 internal static class Launcher
 {
@@ -34,6 +34,7 @@ internal static class Launcher
         Verify = Array.IndexOf(args, "--verify") >= 0;
         Browser = !Verify && Array.IndexOf(args,"--browser")>=0;
         Mode=Verify && Array.IndexOf(args,"--probe")>=0?"probe":Verify&&Array.IndexOf(args,"--measure")>=0?"measure":Verify&&Array.IndexOf(args,"--idle")>=0?"idle":"verify";
+        if(Verify && Array.IndexOf(args,"--shell")>=0)Mode="shell";
         Guid group;
         if(!Verify||!Guid.TryParseExact(Environment.GetEnvironmentVariable("LUNVERRE_QA_ID"),"N",out group))group=Guid.NewGuid();
         Home = Verify ? Path.Combine(Path.GetTempPath(), "Lunverre-QA-" + group.ToString("N"))
@@ -105,7 +106,7 @@ internal static class Launcher
         using (var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("Payload"))
         using (var sha = SHA256.Create()) {
             string hash = BitConverter.ToString(sha.ComputeHash(stream)).Replace("-","");
-            AppDir = Path.Combine(Home,"app","3.1.0-"+hash.Substring(0,20));
+            AppDir = Path.Combine(Home,"app","3.2.0-"+hash.Substring(0,20));
             if(Complete(hash))return;
             stream.Position = 0;
             string temp = AppDir + "." + Guid.NewGuid().ToString("N");

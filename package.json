@@ -1,6 +1,6 @@
 {
   "name": "lunverre",
-  "version": "3.1.0",
+  "version": "3.2.0",
   "private": true,
   "type": "module",
   "description": "Lunverre — local Windows catalog, price history and personal archive",
@@ -10,8 +10,8 @@
   "scripts": {
     "build": "tsc -p lunverre && vite build --config lunverre/vite.config.js",
     "start": "node lunverre/server/index.js",
-    "test": "node --test",
-    "qa:web": "node lunverre/qa/flow.mjs && node lunverre/qa/interaction.mjs && node lunverre/qa/continuity.mjs && node lunverre/qa/resilience.mjs && node lunverre/qa/scale.mjs",
+    "test": "node --test \"test/**/*.test.js\"",
+    "qa:web": "node lunverre/qa/flow.mjs && node lunverre/qa/interaction.mjs && node lunverre/qa/continuity.mjs && node lunverre/qa/resilience.mjs && node lunverre/qa/scale.mjs && node lunverre/qa/nfa.mjs",
     "qa:desktop": "node lunverre/qa/packaged.mjs",
     "qa:bench": "node lunverre/qa/bench.mjs",
     "qa:screens": "node lunverre/qa/screens.mjs screens 1330 --stress",
@@ -23,6 +23,7 @@
   "dependencies": {
     "@ui-sdk/core": "^0.1.0-beta.13",
     "@ui-sdk/react": "^0.1.0-beta.13",
+    "better-sqlite3-multiple-ciphers": "13.2.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },

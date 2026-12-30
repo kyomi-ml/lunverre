@@ -10,7 +10,7 @@ export function splitFilterList(value) {
 }
 
 export function deriveNfa(raw, rates) {
-  const price = Number(raw.price);
+  const price = raw.price == null || raw.price === '' || Number(raw.price) < 0 ? NaN : Number(raw.price);
   const cur = raw.wallet_currency ? String(raw.wallet_currency).toUpperCase() : null;
   const bal = raw.wallet_balance === null || raw.wallet_balance === undefined || raw.wallet_balance === '' ? null : Number(raw.wallet_balance);
   const rate = cur ? Number(rates?.[cur]) : NaN;

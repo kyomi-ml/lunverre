@@ -3,12 +3,12 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { DatabaseSync } from 'node:sqlite';
+import { profileDatabase, isPlain } from '../server/storage.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { previous } from './fixture.mjs';
 
 assert.equal(process.platform, 'win32');
-const exe = path.resolve('dist/Lunverre-3.1.0-Portable.exe');
+const exe = path.resolve('dist/Lunverre-3.2.0-Portable.exe');
 const digest = (file) => createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 const id = randomUUID().replaceAll('-', '');
 const folder = path.join(os.tmpdir(), 'Lunverre-QA-' + id);
@@ -22,7 +22,8 @@ const open = () => {
   const processInfo = spawnSync(exe, ['--verify', '--probe'], { windowsHide: true, timeout: 60000, env: { ...process.env, LUNVERRE_QA_ID: id } });
   assert.equal(processInfo.status, 0);
   assert.equal(digest(old), before);
-  const db = new DatabaseSync(active, { readOnly: true });
+  assert.equal(isPlain(active), false);
+  const db = profileDatabase(active);
   try {
     assert.equal(db.prepare('PRAGMA quick_check').get().quick_check, 'ok');
     assert.equal(db.prepare('SELECT note FROM entries WHERE id=11').get().note, 'заметка');
@@ -37,14 +38,15 @@ open();
 const app = path.join(folder, 'app');
 const versions = fs.readdirSync(app);
 assert.equal(versions.length, 1);
-assert.match(versions[0], /^3\.0\.0-[A-F0-9]{20}$/);
+assert.match(versions[0], /^3\.2\.0-[A-F0-9]{20}$/);
 const base = path.join(app, versions[0]);
 const page = path.join(base, 'lunverre', 'dist', 'index.html');
-const asset = fs.readdirSync('lunverre/dist/assets').find((f) => f.endsWith('.js'));
-assert.equal(digest(path.join(base, 'lunverre/dist/assets', asset)), digest(path.join('lunverre/dist/assets', asset)));
+for (const asset of fs.readdirSync('lunverre/dist/assets')) {
+  assert.equal(digest(path.join(base, 'lunverre/dist/assets', asset)), digest(path.join('lunverre/dist/assets', asset)));
+}
 assert.equal(digest(path.join(base, 'build.json')), digest('build/lunverre-input.json'));
 const hash = digest(page);
-const db = new DatabaseSync(active);
+const db = profileDatabase(active);
 db.exec("UPDATE entries SET title='Правка 3.0' WHERE id=11");
 db.close();
 // Damage only this test run's private, freshly extracted HTML.
@@ -53,7 +55,7 @@ fs.writeFileSync(page, '');
 open();
 assert.equal(digest(page), hash);
 assert.ok(fs.readdirSync(app).some((v) => v.endsWith('.previous')));
-const again = new DatabaseSync(active, { readOnly: true });
+const again = profileDatabase(active);
 try {
   assert.equal(again.prepare('SELECT title FROM entries WHERE id=11').get().title, 'Правка 3.0');
 } finally {
@@ -75,6 +77,7 @@ const result = {
   attachmentVerified: true,
   retainedEdit: true,
   matchedUiBundle: true,
+  encryptedDatabase: true,
 };
 fs.writeFileSync('build/validation/migration.json', JSON.stringify(result, null, 2));
 console.log(result);

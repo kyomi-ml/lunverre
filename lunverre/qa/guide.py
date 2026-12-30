@@ -10,7 +10,8 @@ sections = {
     "GUIDE.md": ("start", "Руководство"),
     "INSTALL.md": ("setup", "Установка"),
     "../PRIVACY.md": ("data", "Данные"),
-    "QA.md": ("tests", "Проверки"),
+    "AUDIT-3.2.0.md": ("tests", "Проверки 3.2"),
+    "QA.md": ("history", "Архив 3.1"),
 }
 images = {}
 
@@ -21,11 +22,14 @@ def link(original):
         return original[0]
     if url == "../README.md":
         return 'href="#top"'
+    if url.startswith('docs/'):
+        url = url[5:]
     if url in sections:
         return 'href="#' + sections[url][0] + '"'
     if url.endswith(".png"):
         return 'href="#' + Path(url).stem + '"'
-    return 'href="' + release + '/blob/v3.1.0/docs/' + url + '"'
+    base = release + '/blob/v3.2.0/'
+    return 'href="' + base + (url[3:] if url.startswith('../') else 'docs/' + url) + '"'
 
 
 def image(url):
@@ -47,7 +51,7 @@ nav = "".join(f'<a href="#{key}">{text}</a>' for key, text in sections.values())
 html = """<!doctype html><html lang="ru"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'">
-<title>Lunverre 3.1.0 · Руководство</title>
+<title>Lunverre 3.2.0 · Руководство</title>
 <style>
 *{box-sizing:border-box}html{scroll-padding-top:80px;color-scheme:dark}
 body{margin:auto;max-width:1120px;padding:0 24px 12vh;background:#0d0e10;color:#dbdce0;font:17px/1.62 "Segoe UI",sans-serif}
@@ -65,8 +69,8 @@ pre,.table{overflow:auto}section{margin:42px 0 75px}
 table:has(img) tr,table:has(img) td{display:block;width:100%}table:has(img) thead{display:none}}
 @media print{body,a,code,h1,h2,h3{color:black;background:white}nav{display:none}section{break-before:page}tr{break-inside:avoid}pre{white-space:pre-wrap}}
 </style>
-<body id="top"><nav><strong>Lunverre</strong>""" + nav + '</nav><main><img alt="Lunverre 3.1" ' + image('../media/cover.png') + '>'
+<body id="top"><nav><strong>Lunverre</strong>""" + nav + '</nav><main><img alt="Lunverre 3.2" ' + image('../media/cover.png') + '>'
 html += ''.join(section(file) for file in sections) + '</main></body></html>'
 assert len(images) == 13
 Path("dist").mkdir(exist_ok=True)
-Path("dist/Lunverre-3.1.0-Guide.html").write_text(html, encoding="utf-8")
+Path("dist/Lunverre-3.2.0-Guide.html").write_text(html, encoding="utf-8")

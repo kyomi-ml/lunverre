@@ -3,6 +3,7 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { defaults, validPrefs, check, presetFromLegacy } from '../shared.js';
+import { isPlain, profileDatabase, saveSnapshot } from './storage.js';
 
 export function resolveProfile(env = process.env) {
   const explicit = env.LUNVERRE_DATA;
@@ -65,6 +66,7 @@ export const schema = `
  CREATE TABLE journal(key TEXT PRIMARY KEY,value TEXT);
  PRAGMA user_version=5;
 `;
+export const nfaTables = ['nfa_accounts', 'nfa_orders', 'nfa_order_items', 'nfa_refunds', 'nfa_bonus_log'];
 export const nfaSchema = `
  CREATE TABLE IF NOT EXISTS nfa_accounts(id INTEGER PRIMARY KEY AUTOINCREMENT,token TEXT NOT NULL,token_tail TEXT DEFAULT '',site_username TEXT DEFAULT '',site_email TEXT DEFAULT '',balance REAL DEFAULT 0,priority INTEGER DEFAULT 100,added_at INTEGER NOT NULL,last_check_at INTEGER,token_invalid INTEGER DEFAULT 0,last_error TEXT DEFAULT '',bonus_day TEXT,bonus_status TEXT,bonus_at INTEGER,bonus_streak INTEGER DEFAULT 0);
  CREATE TABLE IF NOT EXISTS nfa_orders(id INTEGER PRIMARY KEY AUTOINCREMENT,nfa_account_id INTEGER NOT NULL,order_id TEXT NOT NULL,status TEXT,total REAL,created_at INTEGER,updated_at INTEGER,raw TEXT,UNIQUE(nfa_account_id,order_id));
@@ -86,7 +88,7 @@ export function transaction(db, fn) {
   }
 }
 export function transfer(db, file, stage = () => {}) {
-  const old = new DatabaseSync(file, { readOnly: true });
+  const old = typeof file === 'string' ? new DatabaseSync(file, { readOnly: true }) : file;
   try {
     old.exec('PRAGMA trusted_schema=OFF; BEGIN');
     check(old.prepare('PRAGMA quick_check').get().quick_check === 'ok' && old.prepare('PRAGMA user_version').get().user_version === 2, 'legacy_schema');
@@ -178,7 +180,7 @@ export function transfer(db, file, stage = () => {}) {
     db.prepare("INSERT INTO journal VALUES ('legacy',?)").run(String(Date.now()));
     return validPrefs(prefs);
   } finally {
-    old.close();
+    if (old !== file) old.close();
   }
 }
 export function verify(db) {
@@ -191,6 +193,12 @@ export function verify(db) {
   );
   validPrefs(JSON.parse(db.prepare('SELECT payload FROM settings WHERE id=1').get().payload));
   for (const t of ['entries', 'events', 'prices', 'records', 'journal', 'files']) db.prepare('SELECT 1 FROM ' + t + ' LIMIT 1').get();
+  if (version === 5) {
+    const table = db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name=?");
+    for (const name of nfaTables) check(table.get(name), 'bad_archive');
+    db.prepare('SELECT text FROM events LIMIT 0').get();
+    db.prepare('SELECT nfa FROM entries LIMIT 0').get();
+  }
 }
 // A read-only WAL connection can create an empty sidecar. Only nonempty files
 // contribute to the snapshot identity. No contents or user paths are retained.
@@ -258,6 +266,120 @@ function migrateNfaHub(db) {
   });
 }
 
+function snapshotTables(source) {
+  const v5 = source.prepare('PRAGMA user_version').get().user_version === 5;
+  const tables = ['entries', 'events', 'prices', 'records', 'files', 'settings', 'journal', ...(v5 ? nfaTables : [])];
+  const objects = source.prepare("SELECT name,type FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*' AND type != 'index'").all();
+  check(objects.length === tables.length && objects.every((obj) => obj.type === 'table' && tables.includes(obj.name)), 'unknown_schema');
+  return { v5, tables };
+}
+
+// Read data only, never SQL from the source. The target schema owns all identifiers.
+export function copySnapshot(db, source) {
+  const { v5, tables } = snapshotTables(source);
+  if (v5) for (const table of [...nfaTables].reverse()) db.exec('DELETE FROM ' + table);
+  for (const table of ['events', 'prices', 'entries', 'records', 'files', 'settings']) db.exec('DELETE FROM ' + table);
+  const keep = "('nfa-order-key','nfa-orders-status','nfa-orders-sync')";
+  db.exec('DELETE FROM journal' + (v5 ? '' : ' WHERE key NOT IN ' + keep));
+  for (const table of tables) {
+    const names = db
+      .prepare('PRAGMA table_info(' + table + ')')
+      .all()
+      .map((column) => column.name);
+    check(
+      names.every((name) => /^[a-z_]+$/i.test(name)),
+      'bad_archive'
+    );
+    const fields = source
+      .prepare('PRAGMA table_info(' + table + ')')
+      .all()
+      .map((column) => column.name);
+    check(
+      fields.every((name) => names.includes(name)),
+      'bad_archive'
+    );
+    const columns = names.map((name) => {
+      if (fields.includes(name)) return name;
+      if (table === 'entries' && name === 'folded') return "'' AS folded";
+      check(!v5 && ((table === 'entries' && name === 'nfa') || (table === 'events' && name === 'text')), 'bad_archive');
+      return 'NULL AS ' + name;
+    });
+    if (table === 'records' || table === 'prices') {
+      columns.unshift('rowid');
+      names.unshift('rowid');
+    }
+    const where = table === 'journal' && !v5 ? ' WHERE key NOT IN ' + keep : '';
+    const rows = source.prepare('SELECT ' + columns.join(',') + ' FROM ' + table + where);
+    const rebuildIndex = table === 'entries' && !fields.includes('folded');
+    const insert = db.prepare('INSERT INTO ' + table + '(' + names.join(',') + ') VALUES(' + names.map(() => '?').join(',') + ')');
+    for (const row of rows.iterate()) {
+      if (rebuildIndex) row.folded = row.title.toLowerCase();
+      insert.run(...names.map((name) => row[name]));
+    }
+  }
+  if (v5 && source.prepare("SELECT 1 FROM sqlite_schema WHERE name='sqlite_sequence'").get()) {
+    for (const name of nfaTables) {
+      const seq = source.prepare('SELECT seq FROM sqlite_sequence WHERE name=?').get(name)?.seq;
+      if (seq == null) continue;
+      check(Number.isSafeInteger(seq) && seq >= 0, 'bad_archive');
+      if (!db.prepare('UPDATE sqlite_sequence SET seq=max(seq,?) WHERE name=?').run(seq, name).changes)
+        db.prepare('INSERT INTO sqlite_sequence(name,seq) VALUES(?,?)').run(name, seq);
+    }
+  }
+}
+
+function sealProfile(file, dir, stage, space) {
+  const info = space(dir);
+  check(info.bavail * info.bsize >= Math.max(4 * 1024 * 1024, fs.statSync(file).size * 3), 'disk_full');
+  const draft = path.join(dir, 'lunverre-seal-' + crypto.randomUUID() + '.sqlite');
+  const source = new DatabaseSync(file);
+  let generation;
+  try {
+    source.exec('PRAGMA trusted_schema=OFF; PRAGMA temp_store=MEMORY');
+    check([3, 4, 5].includes(source.prepare('PRAGMA user_version').get().user_version), 'unknown_schema');
+    verify(source);
+    const { tables } = snapshotTables(source);
+    // Merge any committed WAL pages before replacing the main file. Refuse an active writer.
+    check(source.prepare('PRAGMA journal_mode=DELETE').get().journal_mode === 'delete', 'profile_in_use');
+    source.exec('BEGIN IMMEDIATE');
+    generation = sourceStamp(file);
+    stage('snapshot');
+    saveSnapshot(dir, source, 'restore', verify);
+    const dest = profileDatabase(draft);
+    try {
+      transaction(dest, () => {
+        dest.exec(schema + nfaSchema);
+        copySnapshot(dest, source);
+        verify(dest);
+      });
+      if (source.prepare('PRAGMA user_version').get().user_version === 3) {
+        migrateNfa(dest, dir);
+        migrateNfaHub(dest);
+      }
+    } finally {
+      dest.close();
+    }
+    check(!isPlain(draft), 'profile_key');
+    const test = profileDatabase(draft);
+    try {
+      verify(test);
+      for (const name of tables) {
+        const sql = 'SELECT count(*) n FROM ' + name;
+        check(test.prepare(sql).get().n === source.prepare(sql).get().n, 'bad_archive');
+      }
+    } finally {
+      test.close();
+    }
+    source.close();
+    stage('protected');
+    check(generation === sourceStamp(file), 'source_changed');
+    fs.renameSync(draft, file);
+  } finally {
+    if (source.isOpen) source.close();
+    fs.rmSync(draft, { force: true });
+  }
+}
+
 export function openProfile(dir, options = {}) {
   const { stage = () => {}, space = fs.statfsSync } = options;
   fs.mkdirSync(dir, { recursive: true });
@@ -271,9 +393,13 @@ export function openProfile(dir, options = {}) {
     check(!['-wal', '-shm', '-journal'].some((x) => fs.existsSync(file + x)), 'incomplete_profile');
     stage('preflight');
     const draft = path.join(dir, 'lunverre-initial.sqlite');
+    if (process.platform === 'win32') {
+      check(fs.existsSync(draft) || !fs.existsSync(path.join(dir, 'lunverre.key')), 'incomplete_profile');
+      if (fs.existsSync(draft) && isPlain(draft)) sealProfile(draft, dir, stage, space);
+    }
     const generation = sourceStamp(legacy);
     let outdated = false;
-    const temp = new DatabaseSync(draft);
+    const temp = profileDatabase(draft);
     try {
       temp.exec('PRAGMA trusted_schema=OFF; PRAGMA synchronous=FULL;PRAGMA journal_mode=DELETE');
       if ([3, 4, 5].includes(temp.prepare('PRAGMA user_version').get().user_version)) {
@@ -301,8 +427,12 @@ export function openProfile(dir, options = {}) {
       temp.close();
     }
     if (outdated) {
-      // Retain a verified prior draft for recovery, then rebuild from the newer source.
-      fs.renameSync(draft, draft + '.' + crypto.randomUUID() + '.previous');
+      // Keep a draft present across the switch. An orphan key alone must never start a fresh profile.
+      const previous = draft + '.' + crypto.randomUUID() + '.previous';
+      fs.copyFileSync(draft, previous, fs.constants.COPYFILE_EXCL);
+      check(fs.statSync(previous).size === fs.statSync(draft).size, 'incomplete_profile');
+      fs.writeFileSync(previous + '.empty', '', { flag: 'wx' });
+      fs.renameSync(previous + '.empty', draft);
       return openProfile(dir, options);
     }
     stage('prepared');
@@ -312,7 +442,8 @@ export function openProfile(dir, options = {}) {
     stage('switched');
   }
   check(fs.statSync(file).size > 0, 'empty_profile');
-  const db = new DatabaseSync(file);
+  if (process.platform === 'win32' && isPlain(file)) sealProfile(file, dir, stage, space);
+  const db = profileDatabase(file);
   try {
     db.exec('PRAGMA trusted_schema=OFF; PRAGMA busy_timeout=2500');
     const schemaVersion = db.prepare('pragma user_version').get().user_version;
@@ -330,7 +461,7 @@ export function openProfile(dir, options = {}) {
           "ALTER TABLE entries ADD COLUMN folded TEXT NOT NULL DEFAULT '';CREATE INDEX by_title ON entries(folded,id);CREATE INDEX by_price ON entries(price,id)"
         );
         const stmt = db.prepare('UPDATE entries SET folded=? WHERE id=?');
-        for (const r of db.prepare('SELECT id,title FROM entries').iterate()) stmt.run(r.title.toLowerCase(), r.id);
+        for (const r of db.prepare('SELECT id,title FROM entries').all()) stmt.run(r.title.toLowerCase(), r.id);
       });
     if (schemaVersion === 3) migrateNfa(db, dir);
     else if (

@@ -1,10 +1,23 @@
 // Сканер каталога NFA-аккаунтов с nfaaccounts.com (публичная выдача /api/accounts).
 // Пишет аккаунты в обычные записи Lunverre (entries) и хранит связь account id → entry id в journal.
+import { setTimeout as sleep } from 'node:timers/promises';
 import { transaction } from './profile.js';
 
 const API_PAGE_CAP = 51;
 const PAGE_SIZE = 48;
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const refreshAfter = 12 * 3600000;
+const detailFields = [
+  'country',
+  'steam_guard',
+  'cs2',
+  'inventory_value',
+  'inventory_count',
+  'games',
+  'game_count',
+  'last_online',
+  'has_payment_method',
+  'has_knife',
+];
 
 export class NfaError extends Error {
   constructor(message, status = 0) {
@@ -25,8 +38,9 @@ export class RateLimiter {
   block(ms) {
     this.blockedUntil = Math.max(this.blockedUntil, Date.now() + ms);
   }
-  async acquire() {
+  async acquire(signal) {
     for (;;) {
+      signal?.throwIfAborted();
       const t = Date.now();
       while (this.stamps.length && t - this.stamps[0] >= 60000) this.stamps.shift();
       let wait = 0;
@@ -38,7 +52,7 @@ export class RateLimiter {
         this.last = t;
         return;
       }
-      await sleep(Math.ceil(wait) + 5);
+      await sleep(Math.ceil(wait) + 5, undefined, { signal });
     }
   }
 }
@@ -61,7 +75,7 @@ export function createNfaFetcher({ baseUrl = nfaBaseUrl(), fetchImpl = fetch, re
     if (qs) url.search = qs;
     let lastErr;
     for (let attempt = 0; attempt < retries; attempt += 1) {
-      await limiter.acquire();
+      await limiter.acquire(signal);
       let res;
       try {
         const timeout = AbortSignal.timeout(25000);
@@ -72,7 +86,7 @@ export function createNfaFetcher({ baseUrl = nfaBaseUrl(), fetchImpl = fetch, re
       } catch (err) {
         lastErr = new NfaError('Сеть: ' + (err?.message || err), 0);
         if (attempt < retries - 1) {
-          await sleep(900 * (attempt + 1));
+          await sleep(900 * (attempt + 1), undefined, { signal });
           continue;
         }
         break;
@@ -90,7 +104,7 @@ export function createNfaFetcher({ baseUrl = nfaBaseUrl(), fetchImpl = fetch, re
           limiter.block(20000);
           lastErr = new NfaError('Сайт отдал HTML-челлендж', res.status);
           if (attempt < retries - 1) {
-            await sleep(1500);
+            await sleep(1500, undefined, { signal });
             continue;
           }
           break;
@@ -101,12 +115,12 @@ export function createNfaFetcher({ baseUrl = nfaBaseUrl(), fetchImpl = fetch, re
       if (res.status === 429) {
         limiter.block(30000);
         lastErr = new NfaError(message, 429);
-        await sleep(30000);
+        if (attempt < retries - 1) await sleep(30000, undefined, { signal });
         continue;
       }
       if (res.status >= 500 && attempt < retries - 1) {
         lastErr = new NfaError(message, res.status);
-        await sleep(1400 * (attempt + 1));
+        await sleep(1400 * (attempt + 1), undefined, { signal });
         continue;
       }
       throw new NfaError(message, res.status);
@@ -116,24 +130,25 @@ export function createNfaFetcher({ baseUrl = nfaBaseUrl(), fetchImpl = fetch, re
   const page = (params) => request('/api/accounts', { limit: PAGE_SIZE, sort: 'newest', ...params });
   function push(map, raw) {
     const id = Number(raw?.id);
-    if (Number.isFinite(id) && id > 0 && !map.has(id)) map.set(id, raw);
+    if (!Number.isSafeInteger(id) || id <= 0 || map.has(id)) return false;
+    map.set(id, raw);
+    return true;
   }
-  async function slice(filters) {
-    const first = await page({ page: 1, ...filters });
-    const firstList = Array.isArray(first?.accounts) ? first.accounts : null;
-    if (!firstList) throw new NfaError('Ответ /api/accounts без accounts');
+  async function slice(filters, first) {
+    first ??= await page({ page: 1, ...filters });
+    if (!Array.isArray(first?.accounts)) throw new NfaError('Ответ без accounts');
     const pages = Math.max(1, Number(first.pages) || 1);
     const total = Number(first.total) || 0;
     if (pages > API_PAGE_CAP) return { accounts: [], total, pages, complete: false };
     const map = new Map();
-    for (const raw of firstList) push(map, raw);
-    for (let p = 2; p <= pages; p += 1) {
-      const d = await page({ page: p, ...filters });
-      const arr = Array.isArray(d?.accounts) ? d.accounts : null;
-      if (!arr) throw new NfaError('Ответ без accounts');
-      for (const raw of arr) push(map, raw);
+    let consistent = Number.isSafeInteger(first.total) && total >= 0 && Number.isSafeInteger(first.pages) && pages === first.pages;
+    for (let i = 1; i <= pages; i++) {
+      const part = i === 1 ? first : await page({ page: i, ...filters });
+      if (!Array.isArray(part?.accounts)) throw new NfaError('Ответ без accounts');
+      if ((part.total != null && part.total !== total) || (part.pages != null && part.pages !== pages)) consistent = false;
+      for (const row of part.accounts) if (!push(map, row)) consistent = false;
     }
-    return { accounts: [...map.values()], total, pages, complete: map.size >= total };
+    return { accounts: [...map.values()], total, pages, complete: consistent && map.size === total };
   }
   async function sliceLimited(filters) {
     const map = new Map();
@@ -160,15 +175,8 @@ export function createNfaFetcher({ baseUrl = nfaBaseUrl(), fetchImpl = fetch, re
     const total0 = Number(first.total) || firstList.length;
     const pages0 = Math.max(1, Number(first.pages) || 1);
     if (pages0 <= API_PAGE_CAP) {
-      const map = new Map();
-      for (const r of firstList) push(map, r);
-      for (let p = 2; p <= pages0; p += 1) {
-        const d = await page({ page: p });
-        for (const r of d?.accounts || []) push(map, r);
-        if (p % 10 === 0 || p === pages0) log(`nfa: страница ${p}/${pages0} · ${map.size}/${total0}`);
-      }
-      const confirmed = Number.isSafeInteger(first.total) && first.total > 0 && map.size === first.total;
-      return { accounts: [...map.values()], total: total0, slices: 1, complete: confirmed };
+      const result = await slice({}, first);
+      return { accounts: result.accounts, total: total0, slices: 1, complete: total0 > 0 && result.complete };
     }
     let priceLo = Number(first?.price_range?.min),
       priceHi = Number(first?.price_range?.max);
@@ -183,11 +191,17 @@ export function createNfaFetcher({ baseUrl = nfaBaseUrl(), fetchImpl = fetch, re
     let slices = 0;
     let partial = 0;
     async function collect(pLo, pHi, lLo, lHi, hLo, hHi, depth = 0) {
+      signal?.throwIfAborted();
+      if (slices >= 512) {
+        partial++;
+        return;
+      }
       slices += 1;
       const filters = { min_price: pLo, max_price: pHi, min_level: lLo, max_level: lHi, min_hours: hLo, max_hours: hHi };
       const s = await slice(filters);
-      if (s.complete) {
-        for (const r of s.accounts) push(map, r);
+      if (s.pages <= API_PAGE_CAP) {
+        if (!s.complete) partial++;
+        for (const r of s.accounts) if (!push(map, r)) partial++;
         return;
       }
       if (depth > 48) {
@@ -221,7 +235,13 @@ export function createNfaFetcher({ baseUrl = nfaBaseUrl(), fetchImpl = fetch, re
     }
     await collect(priceLo, priceHi, 0, LEVEL_MAX, 0, HOURS_MAX);
     log(`nfa: каталог собран: ${map.size} из ${total0} (срезов ${slices}${partial ? ', неполных ' + partial : ''})`);
-    return { accounts: [...map.values()], total: total0, slices, complete: partial === 0 };
+    return {
+      accounts: [...map.values()],
+      total: total0,
+      slices,
+      complete:
+        partial === 0 && Number.isSafeInteger(first.total) && first.total > 0 && map.size === first.total && firstList.every((row) => map.has(Number(row?.id))),
+    };
   }
   return { fullCatalog };
 }
@@ -292,7 +312,7 @@ export function applyNfaCatalog(db, accounts, { now = Date.now(), baseUrl = nfaB
     if (!Number.isSafeInteger(id) || id <= 0 || seen.has(id)) continue;
     seen.add(id);
     const title = nfaTitle(a);
-    const price = Number.isFinite(Number(a?.price)) ? Number(a.price) : null;
+    const price = a.price != null && a.price !== '' && Number.isFinite(Number(a.price)) && Number(a.price) >= 0 ? Number(a.price) : null;
     let nfaJson = JSON.stringify(a);
     let entry = null;
     const mapped = mapGet.get('nfa:' + id);
@@ -314,10 +334,9 @@ export function applyNfaCatalog(db, accounts, { now = Date.now(), baseUrl = nfaB
       try {
         const old = JSON.parse(entry.nfa);
         const keep = {};
-        if (old.country !== undefined) keep.country = old.country;
-        if (old.steam_guard !== undefined) keep.steam_guard = old.steam_guard;
-        if (old.__detailAt) keep.__detailAt = old.__detailAt;
-        if (Object.keys(keep).length) nfaJson = JSON.stringify({ ...a, ...keep });
+        for (const key of detailFields) if (a[key] == null && old[key] != null) keep[key] = old[key];
+        if (old.cs2 && a.cs2 && old.__detailAt) keep.cs2 = { ...old.cs2, ...a.cs2 };
+        if (Object.keys(keep).length) nfaJson = JSON.stringify({ ...a, ...keep, __detailAt: old.__detailAt || 1 });
       } catch {
         /* битый JSON заменяем свежим */
       }
@@ -362,43 +381,44 @@ export function markMissingNfa(db, seen, now = Date.now()) {
   return gone;
 }
 
-export function readNfaRates(db) {
+function normalizeRates(input) {
+  const rates = { USD: 1 };
+  for (const [code, value] of Object.entries(input ?? {})) {
+    if (/^[a-z]{3}$/i.test(code) && Number.isFinite(value) && value > 0) rates[code.toUpperCase()] = value;
+  }
+  rates.USD = 1;
+  return rates.RUB ? rates : null;
+}
+export function rateStatus(db) {
   try {
     const j = JSON.parse(db.prepare("SELECT value FROM journal WHERE key='nfa-rates'").get()?.value || 'null');
-    if (j && j.rates) return j.rates;
-  } catch {
-    /* ignore */
-  }
-  return { USD: 1, RUB: 80 };
+    const rates = normalizeRates(j?.rates);
+    if (rates) return { rates, fetchedAt: j.fetchedAt || 0, stale: !j.fetchedAt || Date.now() - j.fetchedAt >= refreshAfter };
+  } catch {}
+  return { rates: { USD: 1 }, fetchedAt: null, stale: true };
 }
-
-export async function refreshNfaRates(db, { fetchImpl = fetch } = {}) {
-  let current;
-  try {
-    current = JSON.parse(db.prepare("SELECT value FROM journal WHERE key='nfa-rates'").get()?.value || 'null');
-  } catch {
-    current = null;
-  }
-  if (current?.rates && Date.now() - (current.fetchedAt || 0) < 12 * 3600 * 1000) return current.rates;
+export function readNfaRates(db) {
+  return rateStatus(db).rates;
+}
+export async function refreshNfaRates(db, { fetchImpl = fetch, signal } = {}) {
+  const current = rateStatus(db);
+  if (!current.stale) return current.rates;
   const urls = ['https://open.er-api.com/v6/latest/USD', 'https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/usd.json'];
   let rates = null;
-  try {
-    const r = await fetchImpl(urls[0], { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(15000) });
-    const j = await r.json();
-    if (j?.result === 'success' && j?.rates) rates = { ...j.rates, USD: 1 };
-  } catch {
-    /* fallback below */
-  }
-  if (!rates) {
+  for (const url of urls) {
+    signal?.throwIfAborted();
     try {
-      const r = await fetchImpl(urls[1], { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(15000) });
-      const j = await r.json();
-      if (j?.usd) rates = { ...j.usd, USD: 1 };
+      const timeout = AbortSignal.timeout(15000);
+      const res = await fetchImpl(url, { headers: { accept: 'application/json' }, signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
+      if (!res.ok) continue;
+      const j = await res.json();
+      rates = normalizeRates(j?.result === 'success' ? j.rates : j?.usd);
+      if (rates) break;
     } catch {
-      /* ignore */
+      signal?.throwIfAborted();
     }
   }
-  if (!rates) return current?.rates || readNfaRates(db);
+  if (!rates) return current.rates;
   db.prepare("INSERT INTO journal(key,value) VALUES('nfa-rates',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(
     JSON.stringify({ fetchedAt: Date.now(), rates })
   );
@@ -409,12 +429,13 @@ export async function scanNfa(db, { fetchImpl = fetch, baseUrl = nfaBaseUrl(), s
   const started = Date.now();
   if (!rates) {
     try {
-      await refreshNfaRates(db, { fetchImpl });
+      await refreshNfaRates(db, { fetchImpl, signal });
     } catch {
       /* курсы не обязательны для самого скана */
     }
   }
   const fetched = await fetchNfaCatalog({ baseUrl, fetchImpl, signal, log });
+  signal?.throwIfAborted();
   const seen = new Set(fetched.accounts.map((a) => Number(a.id)));
   const summary = transaction(db, () => {
     const applied = applyNfaCatalog(db, fetched.accounts, { baseUrl });
@@ -438,7 +459,11 @@ export async function scanNfa(db, { fetchImpl = fetch, baseUrl = nfaBaseUrl(), s
 }
 
 // ---------- детали лота: страна и Steam Guard (нужны фильтрам и карточкам) ----------
-const detailFailures = new Map();
+const failuresByDb = new WeakMap();
+function detailFailures(db) {
+  if (!failuresByDb.has(db)) failuresByDb.set(db, new Map());
+  return failuresByDb.get(db);
+}
 export async function fetchNfaDetail(id, { baseUrl = nfaBaseUrl(), fetchImpl = fetch, signal } = {}) {
   const url = new URL('/api/accounts/id/' + encodeURIComponent(id), baseUrl);
   const res = await fetchImpl(url, {
@@ -460,15 +485,17 @@ export function missingNfaDetails(db, limit = 12) {
     } catch {
       continue;
     }
-    if (!raw || raw.__detailAt || (raw.country !== undefined && raw.country !== null && raw.steam_guard !== undefined && raw.steam_guard !== null)) continue;
-    if (detailFailures.get(raw.id) > Date.now() - 600000) continue;
+    if (!raw || raw.__gone || (raw.status && raw.status !== 'available')) continue;
+    const complete = !!(raw.country && raw.steam_guard);
+    if (raw.__detailAt ? Date.now() - raw.__detailAt < (complete ? refreshAfter : 600000) : complete) continue;
+    if (detailFailures(db).get(Number(raw.id)) > Date.now() - 600000) continue;
     ids.push({ accountId: Number(raw.id), entryId: row.id });
     if (ids.length >= limit) break;
   }
   return ids;
 }
 
-export function applyNfaDetail(db, entryId, detail) {
+export function applyNfaDetail(db, entryId, detail, now = Date.now()) {
   const row = db.prepare('SELECT id,nfa FROM entries WHERE id=?').get(Number(entryId));
   if (!row?.nfa) return false;
   let raw;
@@ -477,7 +504,21 @@ export function applyNfaDetail(db, entryId, detail) {
   } catch {
     return false;
   }
-  const merged = { ...raw, ...detail, __detailAt: Date.now() };
+  if (!raw || raw.__gone || !detail || (detail.id != null && Number(raw.id) !== Number(detail.id))) return false;
+  const merged = { ...raw };
+  let valid = false;
+  for (const key of detailFields) {
+    const value = detail[key];
+    if (value == null) continue;
+    if ((key === 'country' || key === 'steam_guard') && (typeof value !== 'string' || !value.trim())) continue;
+    if (key === 'games' && !Array.isArray(value)) continue;
+    if (key === 'cs2' && typeof value !== 'object') continue;
+    merged[key] = key === 'cs2' ? { ...raw.cs2, ...value } : value;
+    valid = true;
+  }
+  if (!valid) return false;
+  // Retry incomplete detail responses later without losing valid supplemental fields.
+  merged.__detailAt = now;
   db.prepare('UPDATE entries SET nfa=? WHERE id=?').run(JSON.stringify(merged), row.id);
   return true;
 }
@@ -488,16 +529,15 @@ export async function refreshNfaDetails(db, { limit = 12, fetchImpl = fetch, bas
   for (const item of queue) {
     try {
       const detail = await fetchNfaDetail(item.accountId, { baseUrl, fetchImpl, signal });
-      if (detail && typeof detail === 'object') {
-        applyNfaDetail(db, item.entryId, detail);
-        detailFailures.delete(item.accountId);
-        done += 1;
-      }
+      if (!applyNfaDetail(db, item.entryId, detail)) throw new NfaError('incomplete_detail');
+      detailFailures(db).delete(item.accountId);
+      done++;
     } catch (e) {
-      detailFailures.set(item.accountId, Date.now());
+      signal?.throwIfAborted();
+      detailFailures(db).set(item.accountId, Date.now());
       log('nfa detail ' + item.accountId + ': ' + (e?.message || e));
     }
-    await sleep(120);
+    if (item !== queue.at(-1)) await sleep(120, undefined, { signal });
   }
   return done;
 }

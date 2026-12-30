@@ -1,10 +1,12 @@
 // Возможности NFA Hub 2.5 в Lunverre: привязанные user_token, бонусы, заказы и покупка.
 // Личный кабинет nfaaccounts.com использует бесплатный токен user_token (Bearer).
+import { setTimeout as sleep } from 'node:timers/promises';
 import { check } from '../shared.js';
 import { NfaError, RateLimiter, nfaBaseUrl } from './nfa.js';
 import { protectToken, revealToken } from '../../src/secrets.js';
+import { orderFields } from '../../src/archive.js';
+import { transaction } from './profile.js';
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const siteLimiter = new RateLimiter({ requestsPerMinute: 80, minIntervalMs: 120 });
 
 export function nfaUserClient({ baseUrl = nfaBaseUrl(), fetchImpl = fetch, signal } = {}) {
@@ -14,7 +16,7 @@ export function nfaUserClient({ baseUrl = nfaBaseUrl(), fetchImpl = fetch, signa
     const headers = { accept: 'application/json', 'user-agent': 'lunverre-nfa/1.0' };
     if (token) headers.authorization = 'Bearer ' + token;
     if (body !== undefined) headers['content-type'] = 'application/json';
-    await siteLimiter.acquire();
+    await siteLimiter.acquire(signal);
     let res;
     try {
       res = await fetchImpl(url, {
@@ -23,8 +25,8 @@ export function nfaUserClient({ baseUrl = nfaBaseUrl(), fetchImpl = fetch, signa
         body: body === undefined ? undefined : JSON.stringify(body),
         signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs),
       });
-    } catch (err) {
-      throw new NfaError('Сеть: ' + (err?.message || err), 0);
+    } catch {
+      throw new NfaError('network_error', 0);
     }
     const text = await res.text();
     let data = null;
@@ -34,14 +36,15 @@ export function nfaUserClient({ baseUrl = nfaBaseUrl(), fetchImpl = fetch, signa
       /* не JSON */
     }
     if (res.ok && data !== null) return data;
-    if (res.ok) return text;
-    const message = data?.error || data?.message || 'HTTP ' + res.status;
-    const err = new NfaError(message, res.status);
-    err.data = data;
+    if (res.ok) throw new NfaError('invalid_response', 502);
+    // Never echo a remote error body into the local journal, notifications or UI.
+    const err = new NfaError('HTTP ' + res.status, res.status);
+    if (res.status === 409) err.data = data;
     throw err;
   }
   return {
     request,
+    signal,
     userMe: async (token) => {
       const j = await request('/api/user/me', { token });
       return j?.user ?? j;
@@ -123,9 +126,11 @@ export function siteUsername(me) {
   return String(u.username || u.display_name || u.name || (u.email ? String(u.email).split('@')[0] : '') || '').trim();
 }
 export async function refreshNfaAccounts(db, client) {
+  let failures = 0;
   for (const a of db.prepare('SELECT * FROM nfa_accounts').all()) {
     try {
       const me = await client.userMe(revealToken(a.token));
+      if (!me || me.ok === false || me.balance == null || !Number.isFinite(Number(me.balance))) throw Error('invalid_response');
       db.prepare("UPDATE nfa_accounts SET site_username=?, site_email=?, balance=?, token_invalid=0, last_check_at=?, last_error='' WHERE id=?").run(
         siteUsername(me) || a.site_username || 'NFA-аккаунт',
         String(me?.email || a.site_email || ''),
@@ -134,6 +139,8 @@ export async function refreshNfaAccounts(db, client) {
         a.id
       );
     } catch (e) {
+      client.signal?.throwIfAborted();
+      failures++;
       if (e?.status === 401 || e?.status === 403) {
         db.prepare("UPDATE nfa_accounts SET token_invalid=1, last_error='Токен недействителен', last_check_at=? WHERE id=?").run(Date.now(), a.id);
       } else {
@@ -141,7 +148,8 @@ export async function refreshNfaAccounts(db, client) {
       }
     }
   }
-  return nfaAccountsView(db);
+  const view = nfaAccountsView(db);
+  return { ...view, ok: failures === 0, error: failures ? (failures === view.accounts.length ? 'sync_failed' : 'sync_partial') : undefined };
 }
 export function updateNfaAccountPriority(db, id, priority) {
   const p = Math.max(1, Math.min(999, Math.round(Number(priority) || 100)));
@@ -196,6 +204,8 @@ export function nfaBonusView(db) {
   };
 }
 export async function runNfaBonus(db, client) {
+  let failures = 0,
+    checked = 0;
   let claimed = 0,
     total = 0;
   const today = dayInTz(Date.now(), 'Europe/Moscow');
@@ -204,7 +214,8 @@ export async function runNfaBonus(db, client) {
     try {
       const c = await client.community(token);
       const d = c?.daily_bonus;
-      if (!d) continue;
+      if (!d) throw Error('invalid_response');
+      checked++;
       if (d.enabled === false) {
         db.prepare('UPDATE nfa_accounts SET bonus_status=? WHERE id=?').run('disabled', a.id);
         continue;
@@ -233,6 +244,7 @@ export async function runNfaBonus(db, client) {
         claimed += 1;
         total += amt;
       } else {
+        failures++;
         db.prepare('UPDATE nfa_accounts SET bonus_status=?, bonus_day=?, bonus_at=? WHERE id=?').run('claim-failed', today, Date.now(), a.id);
         db.prepare('INSERT INTO nfa_bonus_log(nfa_account_id, amount, ok, message, ts) VALUES (?,?,?,?,?)').run(
           a.id,
@@ -242,8 +254,10 @@ export async function runNfaBonus(db, client) {
           Date.now()
         );
       }
-      await sleep(160);
+      await sleep(160, undefined, { signal: client.signal });
     } catch (e) {
+      client.signal?.throwIfAborted();
+      failures++;
       if (e?.status === 401 || e?.status === 403) {
         db.prepare("UPDATE nfa_accounts SET token_invalid=1, last_error='Токен недействителен', bonus_status='token-invalid' WHERE id=?").run(a.id);
       } else {
@@ -251,7 +265,10 @@ export async function runNfaBonus(db, client) {
       }
     }
   }
-  return { ok: true, claimed, total, ...nfaBonusView(db) };
+  const view = nfaBonusView(db);
+  const ok = !failures && checked > 0;
+  const partial = !ok && checked > 0 && claimed > 0;
+  return { ...view, ok, error: ok ? undefined : partial ? 'sync_partial' : 'sync_failed', partial, claimed, total, lifetimeTotal: view.total };
 }
 
 // ---------- заказы, гарантия, возвраты, замена ----------
@@ -272,14 +289,33 @@ function parseMaybe(v) {
     return null;
   }
 }
-export function nfaOrdersView(db) {
+export function nfaOrdersView(db, visibleItem) {
+  const { read } = orderFields(db);
   return {
-    orders: db.prepare('SELECT * FROM nfa_orders ORDER BY updated_at DESC, id DESC').all(),
-    items: db.prepare('SELECT * FROM nfa_order_items ORDER BY id DESC').all(),
+    lastSuccess: Number(db.prepare("SELECT value FROM journal WHERE key='nfa-orders-sync'").get()?.value) || null,
+    syncState: db.prepare("SELECT value FROM journal WHERE key='nfa-orders-status'").get()?.value ?? null,
+    orders: db.prepare('SELECT id,nfa_account_id,order_id,status,total,created_at,updated_at FROM nfa_orders ORDER BY updated_at DESC, id DESC').all(),
+    items: db
+      .prepare(
+        'SELECT id,nfa_account_id,order_id,item_id,account_id,persona,price,status,live_status,checked_at,login,password,account_key,refunded_at,warranty_at,warranty_notified_at,dead_notified_at,note FROM nfa_order_items ORDER BY id DESC'
+      )
+      .all()
+      .map((row) => {
+        if (visibleItem !== undefined && visibleItem !== row.id) {
+          const { login, password, account_key, ...summary } = row;
+          return { ...summary, hasSensitive: Boolean(login || password || account_key) };
+        }
+        try {
+          return { ...row, login: read(row.login), password: read(row.password), account_key: read(row.account_key) };
+        } catch {
+          return { ...row, login: null, password: null, account_key: null, locked: true };
+        }
+      }),
     refunds: db.prepare('SELECT * FROM nfa_refunds ORDER BY id DESC LIMIT 200').all(),
   };
 }
 function upsertOrder(db, nfaId, o, detail) {
+  const { protect } = orderFields(db);
   const od = (detail && (detail.order || detail)) || o || {};
   const orderId = od.id ?? o?.id;
   if (orderId === undefined || orderId === null) return 0;
@@ -290,7 +326,7 @@ function upsertOrder(db, nfaId, o, detail) {
   const createdAt = toMs(od.created_at ?? o?.created_at) ?? ts;
   db.prepare(
     'INSERT INTO nfa_orders(nfa_account_id,order_id,status,total,created_at,updated_at,raw) VALUES (?,?,?,?,?,?,?) ON CONFLICT(nfa_account_id,order_id) DO UPDATE SET status=excluded.status,total=excluded.total,updated_at=excluded.updated_at,raw=excluded.raw'
-  ).run(nfaId, String(orderId), orderStatus, total, createdAt, ts, JSON.stringify(od));
+  ).run(nfaId, String(orderId), orderStatus, total, createdAt, ts, protect(JSON.stringify(od)));
   let n = 0;
   for (const it of items) {
     const itemId = it?.id ?? it?.item_id;
@@ -317,21 +353,24 @@ function upsertOrder(db, nfaId, o, detail) {
       it?.status ?? orderStatus,
       it?.live_status ?? it?.check_status ?? null,
       toMs(it?.checked_at) ?? null,
-      it?.login ?? it?.steam_login ?? null,
-      it?.password ?? it?.steam_password ?? null,
-      it?.account_key ?? it?.key ?? null,
+      protect(it?.login ?? it?.steam_login ?? null),
+      protect(it?.password ?? it?.steam_password ?? null),
+      protect(it?.account_key ?? it?.key ?? null),
       it?.refunded_at ?? null,
       warrantyAt,
       it?.note ?? null,
-      JSON.stringify(it || {})
+      protect(JSON.stringify(it || {}))
     );
     n += 1;
   }
   return n;
 }
-export async function syncNfaOrders(db, client, { details = true, log = () => {} } = {}) {
-  let fetched = 0;
+export async function syncNfaOrders(db, client, { details = true, log = () => {}, checkFailed = false } = {}) {
+  let failed = checkFailed,
+    fetched = 0,
+    checked = 0;
   for (const a of db.prepare('SELECT * FROM nfa_accounts WHERE token_invalid=0').all()) {
+    client.signal?.throwIfAborted();
     const token = revealToken(a.token);
     try {
       const list = [];
@@ -340,37 +379,65 @@ export async function syncNfaOrders(db, client, { details = true, log = () => {}
         try {
           payload = await client.orders(token, { page: pg, limit: 1000 });
         } catch (e) {
-          if (pg === 1) payload = await client.orders(token);
-          else break;
+          client.signal?.throwIfAborted();
+          if ([401, 403].includes(e?.status)) throw e;
+          if (pg === 1 && [400, 422].includes(e?.status)) payload = await client.orders(token);
+          else {
+            failed = true;
+            break;
+          }
         }
-        const arr = Array.isArray(payload?.orders) ? payload.orders : Array.isArray(payload) ? payload : [];
+        const arr = Array.isArray(payload?.orders) ? payload.orders : Array.isArray(payload) ? payload : null;
+        if (!arr || payload?.ok === false) {
+          failed = true;
+          break;
+        }
+        checked++;
         list.push(...arr);
         if (pg >= (Number(payload?.pages) || 1)) break;
+        if (pg === 50) failed = true;
       }
       const sorted = [...list].sort((x, y) => Number(y.id || 0) - Number(x.id || 0));
       let detailCount = 0;
       for (const o of sorted) {
+        client.signal?.throwIfAborted();
+        if (o?.id == null) {
+          failed = true;
+          continue;
+        }
         let detail = null;
         if (details && detailCount < 25) {
           try {
+            detailCount++;
             detail = await client.orderDetail(token, o.id);
-            detailCount += 1;
+            if (!detail || typeof detail !== 'object' || detail.ok === false) {
+              failed = true;
+              detail = null;
+            }
           } catch {
-            /* без деталей */
+            client.signal?.throwIfAborted();
+            failed = true;
           }
         }
-        upsertOrder(db, a.id, o, detail);
+        transaction(db, () => upsertOrder(db, a.id, o, detail));
         fetched += 1;
       }
     } catch (e) {
+      client.signal?.throwIfAborted();
+      failed = true;
       if (e?.status === 401 || e?.status === 403) {
         db.prepare("UPDATE nfa_accounts SET token_invalid=1, last_error='Токен недействителен' WHERE id=?").run(a.id);
       } else log('[orders] ' + (e?.message || e));
     }
   }
   checkWarrantyAlerts(db);
-  db.prepare("INSERT INTO journal(key,value) VALUES('nfa-orders-sync',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(String(Date.now()));
-  return { ok: true, fetched, ...nfaOrdersView(db) };
+  const ok = !failed && checked > 0;
+  const partial = !ok && checked > 0;
+  const state = ok ? 'ok' : partial ? 'sync_partial' : 'sync_failed';
+  const save = db.prepare('INSERT INTO journal(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value');
+  save.run('nfa-orders-status', state);
+  if (ok) save.run('nfa-orders-sync', String(Date.now()));
+  return { ok, partial, error: ok ? undefined : state, fetched, ...nfaOrdersView(db, null) };
 }
 function checkWarrantyAlerts(db) {
   const now = Date.now();
@@ -402,11 +469,15 @@ export function notify(db, kind, text, entity = null) {
 export async function checkNfaOrders(db, client, { timeoutMs = 75000 } = {}) {
   const accounts = db.prepare('SELECT * FROM nfa_accounts WHERE token_invalid=0').all();
   const pending = new Set();
+  let checkFailed = false;
   for (const a of accounts) {
     try {
-      await client.startOrdersCheck(revealToken(a.token));
+      const response = await client.startOrdersCheck(revealToken(a.token));
+      if (response?.ok === false) throw Error('check_failed');
       pending.add(a);
     } catch (e) {
+      client.signal?.throwIfAborted();
+      checkFailed = true;
       if (e?.status === 401 || e?.status === 403) db.prepare('UPDATE nfa_accounts SET token_invalid=1 WHERE id=?').run(a.id);
     }
   }
@@ -415,14 +486,17 @@ export async function checkNfaOrders(db, client, { timeoutMs = 75000 } = {}) {
     for (const a of [...pending]) {
       try {
         const st = await client.ordersCheck(revealToken(a.token));
+        if (typeof st?.running !== 'boolean') checkFailed = true;
         if (!st?.running) pending.delete(a);
       } catch {
+        client.signal?.throwIfAborted();
+        checkFailed = true;
         pending.delete(a);
       }
     }
-    if (pending.size) await sleep(Math.min(2000, Math.max(200, deadline - Date.now())));
+    if (pending.size) await sleep(Math.min(2000, Math.max(1, deadline - Date.now())), undefined, { signal: client.signal });
   }
-  return { ...(await syncNfaOrders(db, client)), accounts: accounts.length };
+  return { ...(await syncNfaOrders(db, client, { checkFailed: checkFailed || pending.size > 0 })), accounts: accounts.length };
 }
 function orderItemToken(db, itemId) {
   const row = db.prepare('SELECT i.*, a.token FROM nfa_order_items i JOIN nfa_accounts a ON a.id=i.nfa_account_id WHERE i.id=?').get(Number(itemId));
@@ -495,7 +569,7 @@ export async function refreshNfaOrder(db, client, itemId) {
   if (!row) return { ok: false, error: 'missing' };
   try {
     const detail = await client.orderDetail(row.plain, row.order_id);
-    upsertOrder(db, row.nfa_account_id, { id: row.order_id }, detail);
+    transaction(db, () => upsertOrder(db, row.nfa_account_id, { id: row.order_id }, detail));
     checkWarrantyAlerts(db);
     return { ok: true };
   } catch (e) {
@@ -558,8 +632,9 @@ function rawForEntry(db, entryId) {
 }
 export async function previewNfaBuyers(db, client, entryId) {
   const raw = rawForEntry(db, entryId);
-  if (!raw) return { ok: false, error: 'not_found', message: 'Аккаунт уже недоступен в каталоге.' };
-  await refreshNfaAccounts(db, client);
+  if (!raw || raw.__gone || (raw.status && raw.status !== 'available')) return { ok: false, error: 'not_found', message: 'Аккаунт уже недоступен в каталоге.' };
+  const refreshed = await refreshNfaAccounts(db, client);
+  if (!refreshed.ok) return { ok: false, error: refreshed.error };
   const accounts = listNfaAccounts(db).filter((a) => !a.token_invalid);
   if (!accounts.length) return { ok: false, error: 'no_buyer_accounts', message: 'Нет рабочих NFA-аккаунтов — добавьте user_token в разделе «Аккаунты».' };
   const price = Number(raw.price) || 0;
@@ -572,8 +647,9 @@ export async function previewNfaBuyers(db, client, entryId) {
 }
 export async function buyNfaAccount(db, client, entryId, opts = {}) {
   const raw = rawForEntry(db, entryId);
-  if (!raw) return { ok: false, error: 'not_found', message: 'Аккаунт уже недоступен в каталоге.' };
-  await refreshNfaAccounts(db, client);
+  if (!raw || raw.__gone || (raw.status && raw.status !== 'available')) return { ok: false, error: 'not_found', message: 'Аккаунт уже недоступен в каталоге.' };
+  const refreshed = await refreshNfaAccounts(db, client);
+  if (!refreshed.ok) return { ok: false, error: refreshed.error };
   const accounts = listNfaAccounts(db).filter((a) => !a.token_invalid);
   if (!accounts.length) return { ok: false, error: 'no_buyer_accounts', message: 'Нет рабочих NFA-аккаунтов. Добавьте user_token в разделе «Аккаунты».' };
   const refunds = refundsToday(db);
@@ -594,6 +670,7 @@ export async function buyNfaAccount(db, client, entryId, opts = {}) {
   try {
     const res = await client.createOrder(plain, body);
     const orderId = res?.order_id ?? res?.orderId ?? res?.id ?? null;
+    if (!orderId || res?.ok === false) return { ok: false, error: 'unconfirmed' };
     if (orderId) {
       try {
         await syncNfaOrders(db, client, { details: false });
@@ -615,7 +692,7 @@ export async function buyNfaAccount(db, client, entryId, opts = {}) {
         buyer: publicAccount(buyer),
       };
     }
-    return { ok: false, error: e?.status === 401 ? 'token_invalid' : 'site_error', message: e?.message || 'Сайт не принял заказ' };
+    return siteError(e, 'Сайт не принял заказ');
   }
 }
 

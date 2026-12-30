@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
-import { chromium } from '@playwright/test';
+import { launchBrowser } from './browser.mjs';
 import { openProfile } from '../server/profile.js';
 import { mutate } from '../server/data.js';
 import { serve } from '../server/index.js';
@@ -11,7 +11,7 @@ mutate(db, 'prefs', { version: 1, patch: { welcome: false, autoBackup: false } }
 mutate(db, 'entry', { title: 'Alpha', watched: 1, note: 'Draft' });
 db.close();
 const s = await serve(dir),
-  browser = await chromium.launch({ channel: 'chrome', args: ['--disable-webgl'] });
+  browser = await launchBrowser({ args: ['--disable-webgl'] });
 const errors = [];
 const origin = s.origin + '#' + s.token;
 const context = await browser.newContext({ reducedMotion: 'reduce' });

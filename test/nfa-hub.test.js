@@ -64,6 +64,18 @@ function fakeSite(routes) {
   };
 }
 
+test('NFA Hub · ответы 401 и 403 не выводят содержимое ответа и не меняют профиль', async (t) => {
+  const db = openFor(t);
+  for (const status of [401, 403]) {
+    const fetchImpl = fakeSite({ 'GET /api/user/me': { __status: status, body: { error: 'sensitive-fixture' } } });
+    const result = await addNfaAccount(db, 'fixture-not-a-credential', nfaUserClient({ baseUrl: 'https://nfa.test', fetchImpl }));
+    assert.equal(result.ok, false);
+    assert.equal(result.error, 'token_invalid');
+    assert.equal(JSON.stringify(result).includes('sensitive-fixture'), false);
+    assert.equal(nfaAccountsView(db).accounts.length, 0);
+  }
+});
+
 test('NFA Hub · привязка user_token, приоритет, удаление и защита токена', async (t) => {
   const db = openFor(t);
   const fetchImpl = fakeSite({ 'GET /api/user/me': { username: 'tester', email: 't@e.ru', balance: 1234 } });
@@ -228,4 +240,30 @@ test('NFA · полный скан убирает проданный лот из
   assert.ok(JSON.parse(row.nfa).__gone > 0);
   assert.equal(page(db, { limit: 20 }, 'matches').total, 1);
   assert.equal(page(db, { limit: 20 }, 'matches').rows[0].title.startsWith('#71'), true);
+});
+
+test('NFA · сеть недоступна, журнал и успешный результат не подменяют сбой', async (t) => {
+  const db = openFor(t);
+  db.exec("INSERT INTO nfa_accounts(token,added_at) VALUES('',1); INSERT INTO nfa_bonus_log(nfa_account_id,ts,ok,amount) VALUES(1,1000,1,7);");
+  const fail = async () => {
+    throw Error('offline');
+  };
+  const client = { orders: fail, community: fail, startOrdersCheck: fail };
+  const r = await syncNfaOrders(db, client);
+  assert.equal(r.ok, false);
+  assert.equal(r.lastSuccess, null);
+  const b = await runNfaBonus(db, client);
+  assert.equal(b.ok, false);
+  assert.equal(b.total, 0);
+  assert.equal(nfaBonusView(db).total, 7);
+  const good = await syncNfaOrders(db, { orders: async () => ({ orders: [{ id: 1 }], pages: 1 }), orderDetail: async () => ({ order: { id: 1, items: [] } }) });
+  assert.ok(good.ok && good.lastSuccess);
+  const partial = await syncNfaOrders(db, {
+    orders: async (_, q) => (q.page === 1 ? { orders: [{ id: 2 }], pages: 2 } : fail()),
+    orderDetail: async () => ({ order: { id: 2, items: [] } }),
+  });
+  assert.equal(partial.ok, false);
+  assert.equal(partial.partial, true);
+  assert.equal(partial.lastSuccess, good.lastSuccess);
+  assert.equal((await checkNfaOrders(db, { startOrdersCheck: fail, orders: async () => ({ orders: [] }) })).ok, false);
 });

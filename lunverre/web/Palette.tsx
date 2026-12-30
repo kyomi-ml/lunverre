@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api, Dialog, useApp, icons } from './core';
-import { sections } from '../shared';
+import { sections, catalogSorts } from '../shared';
 import { Search, ArrowUpRight, Bookmark, FileText } from 'lucide-react';
 export function Palette({ close }: any) {
   const { t, label, go, p } = useApp();
@@ -29,7 +29,11 @@ export function Palette({ close }: any) {
     ...sections.flatMap((s, i) => (label(s).toLowerCase().includes(q) ? [[icons[i], label(s), () => go(s)]] : [])),
     ...p.savedSearches
       .filter((s: any) => s.label.toLowerCase().includes(q))
-      .map((s: any) => [Bookmark, s.label, () => go('catalog', new URLSearchParams({ q: s.q, sort: s.sort }).toString())]),
+      .map((s: any) => [
+        Bookmark,
+        s.label,
+        () => go(catalogSorts.includes(s.sort) ? 'catalog' : 'matches', new URLSearchParams({ q: s.q, sort: s.sort }).toString()),
+      ]),
     ...hits.map((s) => [FileText, s.title + ' · #' + s.id, () => go('catalog', 'entry=' + s.id)]),
     ...(q ? [[Search, label('catalog') + ' · ' + raw, () => go('catalog', 'q=' + encodeURIComponent(q))]] : []),
   ];

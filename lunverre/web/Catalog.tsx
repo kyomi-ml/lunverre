@@ -16,14 +16,13 @@ import {
   NotebookPen,
   ArrowDownRight,
   Archive,
-  X,
   RefreshCw,
   ShoppingCart,
   ExternalLink,
 } from 'lucide-react';
 import { useApp, useData, Dialog, MiniLine, api } from './core';
 import { BuyDialog } from './Nfa';
-import { relativePrice, filterNumbers, filterToggles, filterSorts } from '../shared';
+import { relativePrice, filterNumbers, catalogSorts, filterSorts } from '../shared';
 const num = (v: string) => (v.trim() === '' ? null : Number(v));
 function History({ id }: any) {
   const { t, when } = useApp();
@@ -269,20 +268,11 @@ export function Catalog({ section }: any) {
           />
         </label>
         <select aria-label={t('Сортировка', 'Sort')} value={sort} onChange={(e) => update({ sort: e.target.value })}>
-          <option value="recent">{t('Сначала новые', 'Recent')}</option>
-          <option value="price">{t('По цене', 'Price')}</option>
-          <option value="name">{t('По названию', 'Title')}</option>
-          {matches && (
-            <>
-              <option value="value">{t('По выгоде ₽/$1', 'Best ₽ per $1')}</option>
-              <option value="score">{t('По скорингу', 'By score')}</option>
-              <option value="balance_desc">{t('Больше баланс', 'Bigger balance')}</option>
-              <option value="level_desc">{t('Выше уровень', 'Higher level')}</option>
-              <option value="hours_desc">{t('Больше часов', 'More hours')}</option>
-              <option value="discount_desc">{t('Больше скидка', 'Bigger discount')}</option>
-              <option value="newest">{t('Новые лоты', 'Newest lots')}</option>
-            </>
-          )}
+          {(matches ? filterSorts : catalogSorts).map((s) => (
+            <option key={s} value={s}>
+              {t(...SORT_LABELS[s])}
+            </option>
+          ))}
         </select>
         <select aria-label={t('Метки', 'Marks')} value={query.get('mark') || ''} onChange={(e) => update({ mark: e.target.value })}>
           <option value="">{t('Все метки', 'All marks')}</option>
@@ -324,11 +314,25 @@ export function Catalog({ section }: any) {
           {scanner.detailsMissing ? ' · ' + t('догружаю детали', 'loading details') + ': ' + scanner.detailsMissing : ''}
         </small>
       )}
+      {scanner?.last && !scanner.last.complete && (
+        <small role="status">{t('Неполный обход. Статус пропущенных лотов сохранён.', 'Incomplete scan. Missing listings kept their previous status.')}</small>
+      )}
+      {scanner?.rateStale && scanner?.count > 0 && (
+        <small role="status">
+          {scanner.rateUpdatedAt
+            ? t('Курсы устарели. Последнее обновление ', 'Rates are stale. Last update ') + when(scanner.rateUpdatedAt)
+            : t('Нет курсов для пересчёта в доллары.', 'Exchange rates are unavailable.')}
+        </small>
+      )}
       <div className="wrap saved">
         {p.savedSearches.map((s: any, i: number) => (
           <div className="wrap" key={i}>
             <button
               onClick={() => {
+                if (!matches && !catalogSorts.includes(s.sort)) {
+                  go('matches', new URLSearchParams({ q: s.q, sort: s.sort }).toString());
+                  return;
+                }
                 setQ(s.q);
                 update({ q: s.q, sort: s.sort });
               }}
@@ -435,6 +439,9 @@ export function Catalog({ section }: any) {
                       {x.lot.gone && <span className="sold">{t('снят с продажи', 'no longer available')}</span>}
                       <b>{x.lot.usd != null ? '$' + x.lot.usd.toFixed(2) : '—'}</b>
                       <span>{x.lot.rubPerUsd != null ? x.lot.rubPerUsd.toFixed(1) + ' ₽/$1' : '—'}</span>
+                      {matches && preset.hotRubPerUsd != null && x.lot.rubPerUsd != null && x.lot.rubPerUsd <= preset.hotRubPerUsd && (
+                        <span className="chip">{t('Очень выгодно', 'Below threshold')}</span>
+                      )}
                       {x.lot.level != null && (
                         <span>
                           {t('ур.', 'lvl')} {x.lot.level}
@@ -622,7 +629,7 @@ const NFA_NUM_FIELDS: [string, string, string][] = [
   ['maxBalanceUsd', 'Баланс до, $', 'Max balance, $'],
   ['minRubPerUsd', 'Цена за $1 от', 'Min per $1'],
   ['maxRubPerUsd', 'Цена за $1 до', 'Max per $1'],
-  ['hotRubPerUsd', '«Очень выгодно» от ₽/$1', 'Hot threshold ₽/$1'],
+  ['hotRubPerUsd', '«Очень выгодно» до ₽/$1', 'Hot threshold ₽/$1'],
   ['minLevel', 'Уровень от', 'Min level'],
   ['maxLevel', 'Уровень до', 'Max level'],
   ['minHours', 'Часов от', 'Min hours'],
@@ -654,6 +661,8 @@ const NFA_LISTS: [string, string, string][] = [
 ];
 const SORT_LABELS: Record<string, [string, string]> = {
   recent: ['Сначала новые', 'Recent'],
+  name: ['По названию', 'Title'],
+  price: ['По цене', 'Price'],
   value: ['По выгоде ₽/$1', 'Best ₽ per $1'],
   score: ['По скорингу', 'By score'],
   price_asc: ['Дешевле', 'Cheaper'],

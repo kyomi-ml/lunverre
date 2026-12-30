@@ -34,7 +34,7 @@ jobs:
           $base='repos/'+$env:GITHUB_REPOSITORY+'/releases'
           $items=gh api "$base/$env:RELEASE_ID/assets" | ConvertFrom-Json
           New-Item -ItemType Directory -Force dist | Out-Null
-          $files=@{'Lunverre-3.1.0-Portable.exe'=$env:EXE_HASH;'Lunverre-3.1.0-x64.msi'=$env:MSI_HASH}
+          $files=@{'Lunverre-3.2.0-Portable.exe'=$env:EXE_HASH;'Lunverre-3.2.0-x64.msi'=$env:MSI_HASH}
           foreach($name in $files.Keys){
             $asset=$items | Where-Object name -eq $name
             if(!$asset -or $files[$name] -notmatch '^[a-fA-F0-9]{64}$'){throw 'Missing asset or hash'}
@@ -57,6 +57,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
+      - run: npm ci --ignore-scripts --no-audit --no-fund
       - uses: actions/download-artifact@v4
         with:
           name: signed-packages

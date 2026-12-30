@@ -243,3 +243,31 @@ test('v3 → v5: колонка nfa, фильтры и таблицы NFA Hub в
     db.close();
   }
 });
+
+test('Подходящие · все сортировки доступны, сохранённый поиск сохраняет порядок, кэш учитывает изменения', async (t) => {
+  const db = openProfile(fixture(t));
+  try {
+    const { filterSorts, validPrefs, defaults } = await import('../lunverre/shared.js');
+    const { mutate } = await import('../lunverre/server/data.js');
+    mutate(db, 'entry', { title: 'B', price: 5 });
+    mutate(db, 'entry', { title: 'A', price: 9 });
+    mutate(db, 'entry', { title: 'H', price: 20, mark: 'hidden' });
+    assert.deepEqual(titles(page(db, { sort: 'name' }, 'matches')), ['A', 'B']);
+    assert.deepEqual(titles(page(db, { sort: 'price' }, 'matches')), ['B', 'A']);
+    for (const sort of filterSorts) {
+      const saved = validPrefs({ ...defaults, savedSearches: [{ label: 'demo', q: 'x', sort }] });
+      assert.equal(saved.savedSearches[0].sort, sort);
+      assert.equal(page(db, { sort }, 'matches').total, 2);
+    }
+    applyNfaCatalog(db, [{ id: 42, price: 8, level: 2 }]);
+    assert.equal(page(db, { sort: 'level_desc' }, 'matches').rows[0].price, 8);
+    assert.equal(page(db, { sort: 'level_desc', page: 2, limit: 2 }, 'matches').rows.length, 1);
+    applyNfaCatalog(db, [{ id: 42, price: 50, level: 4 }]);
+    assert.equal(page(db, { sort: 'level_desc' }, 'matches').rows[0].price, 50);
+    assert.equal(page(db, { sort: 'level_desc' }, 'matches').median, 9);
+    assert.equal(page(db, { mark: 'hidden' }, 'matches').total, 1);
+    assert.throws(() => page(db, { sort: 'unknown' }, 'matches'), /invalid_sort/);
+  } finally {
+    db.close();
+  }
+});

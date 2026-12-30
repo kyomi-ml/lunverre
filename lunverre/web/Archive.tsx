@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { Paperclip, FileText, Download, ChevronRight, ChevronLeft, UserRound, Trash2, ArrowDownLeft, Search, ReceiptText, Gift, Inbox } from 'lucide-react';
 import { useApp, useData, Dialog, download, api, headers, Segment, MiniLine } from './core';
 

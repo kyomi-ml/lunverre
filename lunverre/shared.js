@@ -59,7 +59,19 @@ export const filterNumbers = [
 ];
 export const filterToggles = ['withBalance', 'noVac', 'noCommunityBan', 'noTradeBan', 'noLimited', 'cs2Prime', 'hasKnife', 'withInventory'];
 export const filterLists = ['country', 'wallets', 'games', 'excludeGames'];
-export const filterSorts = ['recent', 'value', 'score', 'price_asc', 'price_desc', 'balance_desc', 'level_desc', 'hours_desc', 'discount_desc', 'newest'];
+export const catalogSorts = ['recent', 'price', 'name'];
+export const filterSorts = [
+  ...catalogSorts,
+  'value',
+  'score',
+  'price_asc',
+  'price_desc',
+  'balance_desc',
+  'level_desc',
+  'hours_desc',
+  'discount_desc',
+  'newest',
+];
 export function presetFromLegacy(name, f = {}) {
   const num = (x) => (Number.isFinite(x) ? x : null);
   return {
@@ -112,7 +124,7 @@ export function validPrefs(p) {
   check(Array.isArray(v.savedSearches) && v.savedSearches.length <= 20);
   v.savedSearches = v.savedSearches.map((s) => {
     check(typeof s?.q === 'string' && s.q.length <= 200 && typeof s.label === 'string' && s.label.length <= 200);
-    return { label: s.label, q: s.q, sort: ['name', 'recent', 'price'].includes(s.sort) ? s.sort : 'recent' };
+    return { label: s.label, q: s.q, sort: filterSorts.includes(s.sort) ? s.sort : 'recent' };
   });
   check(Array.isArray(v.presets) && v.presets.length > 0 && v.presets.length <= 1000 && Number.isInteger(v.active) && !!v.presets[v.active]);
   v.presets = v.presets.map((preset) => {

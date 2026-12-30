@@ -140,7 +140,7 @@ function App() {
     events();
     refresh();
     const protect = (e: BeforeUnloadEvent) => {
-      if (document.querySelector('dialog[open] form,dialog[open] textarea,.editing') || lock.current) {
+      if (document.querySelector('dialog[open] form,dialog[open] textarea,dialog[open] input[type=password],.editing') || lock.current) {
         e.preventDefault();
         e.returnValue = true;
       }
@@ -159,7 +159,9 @@ function App() {
     }, 60000);
     const receive = (e: MessageEvent) => {
       if (e.data === 'startup:on' || e.data === 'startup:off') setStartup(e.data === 'startup:on');
-      if (e.data === 'startup:error') notify('Windows · Не удалось изменить автозапуск');
+      if (e.data === 'external:error') notify(recentPrefs.current?.lang === 'en' ? 'Could not open the browser.' : 'Не удалось открыть браузер.');
+      if (e.data === 'startup:error')
+        notify(recentPrefs.current?.lang === 'en' ? 'Windows · Could not change startup' : 'Windows · Не удалось изменить автозапуск');
       if (e.data === 'notifications') latestGo.current('notifications');
       if (e.data === 'pause' || e.data === 'toggle-background') latestPause.current(e.data);
       if (e.data === 'settings') latestGo.current('settings');
@@ -362,7 +364,7 @@ function App() {
             {nav('admin')}
             <div>
               <i className="dot fresh" />
-              <span>{t('Локально', 'Local')} · 3.1.0</span>
+              <span>{t('Локально', 'Local')} · 3.2.0</span>
             </div>
           </footer>
         </aside>

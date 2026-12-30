@@ -171,3 +171,122 @@ test('NFA · автоскан запускается по расписанию, 
     await s.close();
   }
 });
+
+test('NFA · неполная сумма срезов не снимает пропущенные записи', async (t) => {
+  const db = openProfile(fixture(t));
+  try {
+    applyNfaCatalog(db, [lot(1), lot(2)]);
+    const fetchImpl = async (url) =>
+      Response.json(
+        url.searchParams.has('min_price')
+          ? { pages: 1, total: 1, accounts: [lot(1)] }
+          : { pages: 52, total: 2500, price_range: { min: 1, max: 50 }, accounts: [lot(1)] }
+      );
+    const r = await scanNfa(db, { fetchImpl, rates: { USD: 1 } });
+    assert.deepEqual([r.complete, r.gone], [false, 0]);
+  } finally {
+    db.close();
+  }
+});
+test('NFA · противоречивые страницы и некорректный ID не подтверждают полный обход', async () => {
+  const fetchImpl = async (url) =>
+    Response.json(url.searchParams.get('page') === '1' ? { pages: 2, total: 2, accounts: [lot(1)] } : { pages: 2, total: 3, accounts: [lot(2)] });
+  assert.equal((await fetchNfaCatalog({ fetchImpl })).complete, false);
+  assert.equal((await fetchNfaCatalog({ fetchImpl: async () => Response.json({ pages: 1, total: 1, accounts: [lot(1.5)] }) })).complete, false);
+});
+test('NFA · свежие детали важнее старых и не меняют цену вне скана', async (t) => {
+  const { applyNfaDetail, missingNfaDetails } = await import('../lunverre/server/nfa.js');
+  const db = openProfile(fixture(t));
+  try {
+    applyNfaCatalog(db, [lot(1)]);
+    applyNfaDetail(db, 1, { id: 1, country: 'ES', steam_guard: 'none', price: 555, cs2: { medals: 3 }, inventory_count: 21 }, 1);
+    const current = () => JSON.parse(db.prepare('SELECT nfa FROM entries WHERE id=1').get().nfa);
+    assert.equal(current().price, 10);
+    assert.equal(missingNfaDetails(db).length, 1);
+    applyNfaCatalog(db, [lot(1, { country: 'CA' })]);
+    assert.equal(current().country, 'CA');
+    assert.equal(current().steam_guard, 'mobile');
+    assert.equal(current().cs2.medals, 3);
+    assert.equal(current().inventory_count, 21);
+    assert.equal(applyNfaDetail(db, 1, { id: 2, country: 'US' }), false);
+    assert.equal(applyNfaDetail(db, 1, {}), false);
+  } finally {
+    db.close();
+  }
+});
+test('NFA · резервный курс принимает строчные коды, повреждённый ответ не вытесняет пригодный', async (t) => {
+  const { refreshNfaRates, readNfaRates } = await import('../lunverre/server/nfa.js');
+  const db = openProfile(fixture(t));
+  try {
+    const rates = await refreshNfaRates(db, {
+      fetchImpl: async (url) => Response.json(url.includes('jsdelivr') ? { usd: { rub: 97, eur: 0.91 } } : { result: 'error' }),
+    });
+    assert.equal(rates.RUB, 97);
+    assert.equal(rates.EUR, 0.91);
+    db.exec("UPDATE journal SET value=json_set(value,'$.fetchedAt',0) WHERE key='nfa-rates'");
+    await refreshNfaRates(db, { fetchImpl: async () => Response.json({ result: 'success', rates: { RUB: 0 } }) });
+    assert.equal(readNfaRates(db).RUB, 97);
+  } finally {
+    db.close();
+  }
+});
+
+test('NFA · операции с архивом и ручной скан исключены до конца фоновой работы', async (t) => {
+  const dir = fixture(t);
+  const started = Promise.withResolvers(),
+    finish = Promise.withResolvers();
+  const db = openProfile(dir);
+  db.exec("INSERT INTO nfa_accounts(token,added_at) VALUES('',1)");
+  db.close();
+  const calls = [];
+  const s = await serve(dir, 0, {
+    scan: true,
+    hubIntervalMs: 100,
+    nfaFetch: async (url) => {
+      calls.push(url.pathname);
+      if (url.pathname === '/api/community/me') {
+        started.resolve();
+        await finish.promise;
+        return Response.json({ daily_bonus: { claimed_today: true } });
+      }
+      if (url.pathname === '/api/user/orders/check') return Response.json({ running: false });
+      if (url.pathname === '/api/user/orders') return Response.json({ orders: [] });
+      throw new Error('unexpected network request');
+    },
+  });
+  const post = (route, b) =>
+    fetch(s.origin + '/api/' + route, { headers: { 'X-Lunverre': s.token, 'Content-Type': 'application/json' }, method: 'POST', body: JSON.stringify(b) });
+  try {
+    assert.equal(await Promise.race([started.promise.then(() => true), new Promise((r) => setTimeout(() => r(false), 900))]), true);
+    assert.equal((await post('backup', {})).status, 409);
+    assert.equal((await post('nfa', { action: 'scan' })).status, 409);
+    finish.resolve();
+    for (let i = 0; i < 80 && !calls.includes('/api/user/orders'); i++) await new Promise((r) => setTimeout(r, 25));
+    assert.ok(calls.includes('/api/user/orders'));
+    assert.ok(calls.indexOf('/api/user/orders') < calls.lastIndexOf('/api/community/me') || calls.filter((x) => x === '/api/community/me').length === 1);
+  } finally {
+    finish.resolve();
+    await s.close();
+  }
+});
+test('NFA · отмена сканирования останавливает ожидание после 429', async (t) => {
+  const dir = fixture(t);
+  const started = Promise.withResolvers();
+  const s = await serve(dir, 0, {
+    nfaFetch: async (url) => {
+      if (typeof url === 'string') return Response.json({ result: 'success', rates: { RUB: 89 } });
+      started.resolve();
+      return Response.json({}, { status: 429 });
+    },
+  });
+  const work = fetch(s.origin + '/api/nfa', {
+    headers: { 'X-Lunverre': s.token, 'Content-Type': 'application/json' },
+    method: 'POST',
+    body: JSON.stringify({ action: 'scan' }),
+  }).catch(() => null);
+  await started.promise;
+  const start = Date.now();
+  await s.close();
+  await work;
+  assert.ok(Date.now() - start < 2000);
+});

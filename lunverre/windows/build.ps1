@@ -37,7 +37,7 @@ try {
   Copy-Item src/archive.js,src/secrets.js,src/runtime.js "$stage\src"
   New-Item -ItemType Directory -Force "$stage\lunverre\server","$stage\lunverre\dist\assets" | Out-Null
   Copy-Item lunverre/package.json,lunverre/shared.js "$stage\lunverre"
-  foreach($module in @('copies','data','index','library','nfa','nfa-match','nfa-account','profile')){
+  foreach($module in @('copies','data','index','library','nfa','nfa-match','nfa-account','profile','storage')){
     Copy-Item -LiteralPath "lunverre/server/$module.js" -Destination "$stage\lunverre\server"
   }
   Copy-Item lunverre/dist/index.html,lunverre/dist/mark.svg "$stage\lunverre\dist"
@@ -62,6 +62,14 @@ try {
   Copy-Item "$wv\Microsoft.Web.WebView2.Core.dll","$wv\Microsoft.Web.WebView2.WinForms.dll",build/webview/runtimes/win-x64/native/WebView2Loader.dll $stage
   Copy-Item build/webview/LICENSE.txt,build/webview/NOTICE.txt "$stage\licenses"
   Copy-Item web/src/components/liquid-glass/LICENSE "$stage\licenses\Liquid-Glass.txt"
+  $driver='better-sqlite3-multiple-ciphers'
+  $lib=Join-Path $stage "node_modules\$driver"
+  New-Item -ItemType Directory -Force "$lib\prebuilds" | Out-Null
+  Copy-Item -Recurse -LiteralPath "node_modules\$driver\lib" -Destination $lib
+  Copy-Item -LiteralPath "node_modules\$driver\package.json" -Destination $lib
+  Copy-Item -LiteralPath "node_modules\$driver\prebuilds\win32-x64.node" -Destination "$lib\prebuilds"
+  Copy-Item -LiteralPath "node_modules\$driver\LICENSE" -Destination "$stage\licenses\$driver.txt"
+  Copy-Item -LiteralPath "node_modules\node-addon-api\LICENSE.md" -Destination "$stage\licenses\node-addon-api.txt"
   foreach($package in @('react','react-dom','scheduler','@ui-sdk/core','@ui-sdk/react','lucide-react','tailwindcss')){
     $license=Get-ChildItem "node_modules/$package/LICENSE*" | Select-Object -First 1
     if(!$license){throw "Missing license for $package"}
@@ -72,16 +80,16 @@ try {
   }
   $lock=Get-Content package-lock.json -Raw | ConvertFrom-Json -AsHashtable
   $deps=[ordered]@{}
-  foreach($dep in @('react','react-dom','scheduler','@ui-sdk/core','@ui-sdk/react','lucide-react','tailwindcss','vite','typescript')){
+  foreach($dep in @('react','react-dom','scheduler','@ui-sdk/core','@ui-sdk/react','lucide-react','tailwindcss','vite','typescript',$driver,'node-addon-api')){
     $deps[$dep]=$lock.packages["node_modules/$dep"].version
   }
   $manifest="build\lunverre-input.json"
-  $sourceFiles=@(Get-ChildItem lunverre/server,lunverre/web,lunverre/windows,web/src/components/liquid-glass -Recurse -File)+@(Get-Item src/archive.js,src/secrets.js,src/runtime.js,lunverre/shared.js,lunverre/vite.config.js,package-lock.json)
+  $sourceFiles=@(Get-ChildItem lunverre/server,lunverre/web,lunverre/windows,web/src/components/liquid-glass -Recurse -File)+@(Get-Item src/archive.js,src/secrets.js,src/runtime.js,lunverre/shared.js,lunverre/vite.config.js,lunverre/qa/browser.mjs,package-lock.json)
   $inputs=[ordered]@{}
   foreach($inputFile in $sourceFiles|Sort-Object FullName){
     $inputs[[IO.Path]::GetRelativePath($PWD.Path,$inputFile.FullName)]=(Get-FileHash -LiteralPath $inputFile.FullName).Hash
   }
-  [ordered]@{Version='3.1.0';BaseRevision=(git rev-parse HEAD);Sources=$inputs;Dependencies=$deps;Node=(& $node -v);WebView2='1.0.3537.50';Wix='3.14.1';Compiler=(Get-Item "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe").VersionInfo.FileVersion;Signing=$(if($LocalSign){'local'}elseif($CertificateId){'configured'}else{'unsigned'})}|ConvertTo-Json -Depth 6 | Set-Content -Encoding utf8 -LiteralPath $manifest
+  [ordered]@{Version='3.2.0';BaseRevision=(git rev-parse HEAD);Sources=$inputs;Dependencies=$deps;Node=(& $node -v);WebView2='1.0.3537.50';Wix='3.14.1';Compiler=(Get-Item "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe").VersionInfo.FileVersion;Signing=$(if($LocalSign){'local'}elseif($CertificateId){'configured'}else{'unsigned'})}|ConvertTo-Json -Depth 6 | Set-Content -Encoding utf8 -LiteralPath $manifest
   Copy-Item $manifest "$stage\build.json"
   $hashes="$stage.hashes"
   Get-ChildItem -LiteralPath $stage -Recurse -File | Sort-Object FullName | ForEach-Object {
@@ -92,8 +100,8 @@ try {
   Add-Type -AssemblyName System.IO.Compression.FileSystem
   $zip="$stage.zip"
   [IO.Compression.ZipFile]::CreateFromDirectory($stage,$zip)
-  $exe='dist\Lunverre-3.1.0-Portable.exe'
-  $msi='dist\Lunverre-3.1.0-x64.msi'
+  $exe='dist\Lunverre-3.2.0-Portable.exe'
+  $msi='dist\Lunverre-3.2.0-x64.msi'
   $csc=Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
   & $csc /utf8output /nologo /target:winexe /platform:x64 /optimize+ /codepage:65001 "/out:$exe" /win32manifest:lunverre\windows\application.manifest /win32icon:build\lunverre.ico "/resource:$zip,Payload" "/resource:$hashes,FileHashes" /r:System.Web.Extensions.dll /r:System.dll /r:System.Core.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll "/r:$wv\Microsoft.Web.WebView2.Core.dll" "/r:$wv\Microsoft.Web.WebView2.WinForms.dll" "$PSScriptRoot\Launcher.cs" "$PSScriptRoot\Desktop.cs"
   if($LASTEXITCODE){throw 'Shell build failed'}

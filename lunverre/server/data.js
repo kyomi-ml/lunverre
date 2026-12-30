@@ -63,6 +63,8 @@ export function overview(db) {
     imported: !!db.prepare("SELECT 1 FROM journal WHERE key='legacy'").get(),
   };
 }
+// One result set per live database. Re-read only the requested page, never retain notes or raw lot data.
+const matchCache = new WeakMap();
 function pageMatches(db, params, scope) {
   const { q = '', mark = '' } = params;
   const limit = Number(params.limit ?? 48);
@@ -83,15 +85,39 @@ function pageMatches(db, params, scope) {
   const sort = params.sort || f.sort || 'recent';
   check(filterSorts.includes(sort), 'invalid_sort', 400);
   const rates = readNfaRates(db);
+  const key = JSON.stringify([f, q, mark, sort, db.prepare('SELECT total_changes() AS writes, data_version FROM pragma_data_version').get()]);
+  const cacheable = !(db.isTransaction ?? db.inTransaction) && f.minOfflineDays == null;
+  let result = cacheable ? matchCache.get(db) : null;
+  if (result?.key !== key) {
+    result = { key, ...matchingIds(db, f, q, mark, sort, rates) };
+    if (cacheable) matchCache.set(db, result);
+  }
+  const { ids, median } = result;
+  const total = ids.length;
+  const pages = Math.max(1, Math.ceil(total / limit));
+  const pageIndex = Math.min(pageNo, pages);
+  const read = db.prepare('SELECT * FROM entries WHERE id=?');
+  const rows = ids.slice((pageIndex - 1) * limit, pageIndex * limit).map((id) => {
+    const row = read.get(id);
+    delete row.folded;
+    return withLot(row, rates);
+  });
+  return { rows, limit, total, pages, page: pageIndex, median };
+}
+function matchingIds(db, f, q, mark, sort, rates) {
   const now = Date.now();
-  const all = db.prepare('SELECT id,title,price,mark,watched,note,target,ts,version,nfa FROM entries').all();
-  const ql = String(q).toLowerCase();
+  const needNfa = hasNfaFilters(f);
+  const conditions = [mark ? 'mark=?' : "(mark IS NULL OR mark!='hidden')"];
+  const args = mark ? [mark] : [];
+  if (q) {
+    conditions.push('(instr(folded,?)>0 OR CAST(id AS TEXT)=?)');
+    args.push(q.toLowerCase(), q);
+  }
+  if (needNfa) conditions.push('nfa IS NOT NULL');
+  const sql = ' WHERE ' + conditions.join(' AND ');
+  const all = db.prepare('SELECT id,title,price,ts,nfa FROM entries' + sql + ' ORDER BY id').iterate(...args);
   const found = [];
   for (const r of all) {
-    if (mark) {
-      if (r.mark !== mark) continue;
-    } else if (r.mark === 'hidden') continue;
-    if (q && !r.title.toLowerCase().includes(ql) && String(r.id) !== String(q)) continue;
     let raw = null;
     if (r.nfa) {
       try {
@@ -104,7 +130,7 @@ function pageMatches(db, params, scope) {
       if (!matchesNfa(raw, f, rates, now)) continue;
       found.push({ r, raw, d: deriveNfa(raw, rates) });
     } else {
-      if (hasNfaFilters(f)) continue;
+      if (needNfa) continue;
       if (f.q && !r.title.toLowerCase().includes(String(f.q).toLowerCase())) continue;
       if (f.min !== null && !(r.price !== null && r.price >= f.min)) continue;
       if (f.max !== null && !(r.price !== null && r.price <= f.max)) continue;
@@ -113,22 +139,18 @@ function pageMatches(db, params, scope) {
   }
   const median = medianPrice(found.map((x) => x.r));
   const sorted = sortRows(found, sort, medianRubPerUsd(found));
-  const total = sorted.length;
-  const pages = Math.max(1, Math.ceil(total / limit));
-  const pageIndex = Math.min(pageNo, pages);
-  const rows = sorted.slice((pageIndex - 1) * limit, pageIndex * limit).map(({ r, raw }) => ({
-    id: r.id,
-    title: r.title,
-    price: r.price,
-    mark: r.mark,
-    watched: r.watched,
-    note: r.note,
-    target: r.target,
-    ts: r.ts,
-    version: r.version,
-    lot: raw ? publicLot(raw, rates) : null,
-  }));
-  return { rows, limit, total, pages, page: pageIndex, median };
+  return { ids: sorted.map((x) => x.r.id), median };
+}
+function withLot(row, rates) {
+  let raw;
+  try {
+    raw = JSON.parse(row.nfa || 'null');
+  } catch {
+    raw = null;
+  }
+  row.lot = raw ? publicLot(raw, rates) : null;
+  delete row.nfa;
+  return row;
 }
 export function page(db, params, scope) {
   if (scope === 'matches' || scope === 'preview') return pageMatches(db, params, scope);
@@ -156,16 +178,7 @@ export function page(db, params, scope) {
     .prepare('SELECT id,title,price,mark,watched,note,target,ts,version,nfa' + from + ' ORDER BY ' + order[sort] + ' LIMIT ? OFFSET ?')
     .all(...values, limit, (Math.min(pages, page) - 1) * limit);
   const rates = readNfaRates(db);
-  for (const row of rows) {
-    let raw;
-    try {
-      raw = JSON.parse(row.nfa || 'null');
-    } catch {
-      raw = null;
-    }
-    row.lot = raw ? publicLot(raw, rates) : null;
-    delete row.nfa;
-  }
+  for (const row of rows) withLot(row, rates);
   const extra = filters.length ? ' AND ' : ' WHERE ';
   const median = priced
     ? db

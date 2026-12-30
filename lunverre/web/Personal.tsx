@@ -167,7 +167,7 @@ function Transfer() {
       </div>
       {draft && (
         <Dialog title={t('Применить настройки из файла?', 'Import settings?')} close={() => set(null)}>
-          <p>{draft.legacy ? 'NFA Hub 2.5' : 'Lunverre 3.1'}</p>
+          <p>{draft.legacy ? 'NFA Hub 2.5' : 'Lunverre 3.2'}</p>
           <p>
             {t('Пресетов', 'Presets')} · {draft.presets}
             <br />
@@ -275,7 +275,7 @@ export function Settings() {
           <img src="/mark.svg" alt="" width="44" />
           <div>
             <h2>Lunverre</h2>
-            <small>Windows · 3.1.0</small>
+            <small>Windows · 3.2.0</small>
           </div>
         </div>
         {pages.map(([s, I, name]) => (
@@ -413,7 +413,9 @@ export function System() {
             </div>
             <div className="row">
               <small>
-                SQLite · {data.imported ? '2.5.0 → 3.1.0' : '3.1.0'} · {t('Вложения', 'Attachments')} {size(s.fileBytes)}
+                SQLite · {data.imported ? '2.5.0 → 3.2.0' : '3.2.0'} ·{' '}
+                {s.encrypted ? t('База зашифрована', 'Database encrypted') : t('Без шифрования', 'Unencrypted')} · {t('Вложения', 'Attachments')}{' '}
+                {size(s.fileBytes)}
               </small>
               <button onClick={() => ask({ ...s.cleanup, revision: data.revision })}>
                 <Trash2 />
@@ -461,6 +463,11 @@ export function System() {
                   ? t('Автоскан каждые ' + scanner.intervalMinutes + ' мин', 'Auto-scan every ' + scanner.intervalMinutes + ' min')
                   : t('Автоскан выключен', 'Auto-scan is off')}
               </small>
+              <p>
+                {t('Курсы валют', 'Exchange rates')} ·{' '}
+                {scanner.rateUpdatedAt ? when(scanner.rateUpdatedAt) : t('нет данных, пересчёт недоступен', 'unavailable, conversion disabled')}
+                {scanner.rateUpdatedAt && scanner.rateStale ? t(' · устарели', ' · stale') : ''}
+              </p>
               {scanner.error && (
                 <p role="alert">
                   {t('Сканирование не удалось', 'Scan failed')}: {scanner.error}
@@ -469,8 +476,8 @@ export function System() {
               {scanner.last && !scanner.last.complete && (
                 <p>
                   {t(
-                    'Последний обход был неполным: часть выдачи не поместилась в лимит сайта.',
-                    'The last scan was incomplete: part of the listing did not fit the site limit.'
+                    'Получена только часть каталога. Статус отсутствующих лотов сохранён.',
+                    'The scan was incomplete. Missing listings kept their previous status.'
                   )}
                 </p>
               )}
@@ -489,7 +496,13 @@ export function System() {
           </button>
         </div>
         <small>{t('Копии защищены ключом текущего пользователя Windows.', 'Backups use the current Windows user key.')}</small>
-        {data.lastError && <p role="alert">{t('Ошибка операции с архивом', 'Archive operation failed')}</p>}
+        {data.lastError && (
+          <p role="alert">
+            {data.lastError === 'archive_error'
+              ? t('Ошибка операции с архивом', 'Archive operation failed')
+              : t('Сбой фоновой синхронизации', 'Background sync failed')}
+          </p>
+        )}
         {wait ||
           (!result.length ? (
             <div className="empty">

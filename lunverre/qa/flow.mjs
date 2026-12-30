@@ -1,11 +1,11 @@
-import { chromium } from '@playwright/test';
+import { launchBrowser } from './browser.mjs';
 import { serve } from '../server/index.js';
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
 fs.mkdirSync('build', { recursive: true });
 const dir = fs.mkdtempSync('build/ui-');
 let s = await serve(dir);
-const browser = await chromium.launch({ channel: 'chrome', headless: true });
+const browser = await launchBrowser();
 const outside = [];
 async function localOnly(page) {
   await page.route('**/*', (route) => {

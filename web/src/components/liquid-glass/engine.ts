@@ -1708,7 +1708,6 @@ function linkGlass(parallel = false, singleSurface = false) {
   const gl = glCanvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false })
   if (!gl) return null
   const extension = parallel ? gl.getExtension('KHR_parallel_shader_compile') : null
-  if (parallel && !extension) return null
   const compile = (type: number, src: string) => {
     const s = gl.createShader(type)
     if (!s) return null
@@ -3609,8 +3608,16 @@ export function prepareGlass(options: { singleSurface?: boolean } = {}): Promise
   if (preparing) return preparing
   preparing = (async () => {
     const linked = linkGlass(true, options.singleSurface)
-    if (!linked?.extension) return false
+    if (!linked) return false
     const { gl, extension, program, mixing } = linked
+    // Some WebGL2 implementations can link shaders but lack the asynchronous
+    // status query. Give the CSS fallback a frame before checking LINK_STATUS.
+    if (!extension) {
+      await new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
+      if (gl.isContextLost()) return false
+      if (engine === undefined) engine = createEngine(linked)
+      return !!engine
+    }
     const started = performance.now()
     while (!gl.getProgramParameter(program, extension.COMPLETION_STATUS_KHR) ||
       (mixing && !gl.getProgramParameter(mixing, extension.COMPLETION_STATUS_KHR))) {

@@ -1,6 +1,6 @@
 import fs from 'node:fs';
-import { chromium } from '@playwright/test';
-const browser = await chromium.launch({ channel: 'chrome', headless: true });
+import { launchBrowser } from '../qa/browser.mjs';
+const browser = await launchBrowser();
 try {
   const p = await browser.newPage();
   const svg = fs.readFileSync('lunverre/web/public/mark.svg', 'utf8');
