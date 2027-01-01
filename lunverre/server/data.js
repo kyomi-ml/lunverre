@@ -11,6 +11,8 @@ export function publicLot(raw, rates) {
   return {
     usd: d.usd,
     rubPerUsd: d.rubPerUsd,
+    currency: d.walletCurrency || null,
+    walletBalance: d.walletBalance,
     level: n(raw.level),
     hours: n(raw.total_hours),
     gameCount: n(raw.game_count),

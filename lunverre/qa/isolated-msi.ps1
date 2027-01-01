@@ -41,13 +41,13 @@ try {
   foreach($path in $work,(Split-Path -Parent $base),$profile,$menu,"HKCU:\Software\$name-Lunverre","HKCU:\Software\$name-NFAHub"){if(Test-Path -LiteralPath $path){throw 'Expected empty QA target'}}
   New-Item -ItemType Directory -Path $work,"$profile/data" | Out-Null
   $env:LUNVERRE_QA_ID=$instance
-  foreach($version in '3.1.0','3.2.0'){
-    $source=if($version -eq '3.1.0'){$previous}else{(Get-Item 'dist/Lunverre-3.2.0-x64.msi').FullName}
+  foreach($version in '3.1.0','3.3.0'){
+    $source=if($version -eq '3.1.0'){$previous}else{(Get-Item 'dist/Lunverre-3.3.0-x64.msi').FullName}
     & build/wix314/dark.exe -nologo -x "$work/$version" -o "$work/$version-original.wxs" $source
     if($LASTEXITCODE){throw 'Payload extraction failed'}
     $exe=Get-Item -LiteralPath "$work/$version/File/Exe"
     if($exe.VersionInfo.FileVersion -ne "$version.0"){throw 'Incorrect input version'}
-    if($version -eq '3.2.0' -and (Get-FileHash $exe.FullName).Hash -ne (Get-FileHash dist/Lunverre-3.2.0-Portable.exe).Hash){throw 'Current portable mismatch'}
+    if($version -eq '3.3.0' -and (Get-FileHash $exe.FullName).Hash -ne (Get-FileHash dist/Lunverre-3.3.0-Portable.exe).Hash){throw 'Current portable mismatch'}
     [xml]$xml=Get-Content 'lunverre/windows/installer.wxs' -Raw
     $product=$xml.Wix.Product
     $codes[$version]=[guid]::NewGuid().ToString('B').ToUpperInvariant()
@@ -75,13 +75,13 @@ try {
     & build/wix314/light.exe -nologo -b $PWD -sice:ICE69 -sice:ICE91 -out "$work/$version.msi" "$work/$version.wixobj"
     if($LASTEXITCODE){throw 'QA link failed'}
   }
-  Invoke-PrivateInstaller /i '3.2.0'
-  Test-PrivateProduct '3.2.0'
+  Invoke-PrivateInstaller /i '3.3.0'
+  Test-PrivateProduct '3.3.0'
   Invoke-InstalledProbe 'Lunverre.exe'
   $db=Join-Path $profile 'data/lunverre.sqlite'
   $key=Join-Path $profile 'data/lunverre.key'
   $before=(Get-FileHash $key).Hash
-  Invoke-PrivateInstaller /x '3.2.0'
+  Invoke-PrivateInstaller /x '3.3.0'
   if((Test-Path -LiteralPath $menu) -or (Test-Path -LiteralPath "$base/Lunverre.exe") -or !(Test-Path -LiteralPath $db)){throw 'Clean uninstall failed'}
   Invoke-PrivateInstaller /i '3.1.0'
   Test-PrivateProduct '3.1.0'
@@ -103,9 +103,9 @@ db.close();
 '@ | node --input-type=module - $oldDb
   if($LASTEXITCODE){throw 'Upgrade fixture failed'}
   $oldHash=(Get-FileHash $oldDb).Hash
-  Invoke-PrivateInstaller /i '3.2.0'
+  Invoke-PrivateInstaller /i '3.3.0'
   if($installer.ProductState($codes['3.1.0']) -eq 5){throw 'Previous product retained'}
-  Test-PrivateProduct '3.2.0'
+  Test-PrivateProduct '3.3.0'
   if((Get-FileHash $oldDb).Hash -ne $oldHash){throw 'MSI modified profile before launch'}
   Invoke-InstalledProbe 'NFA-Hub-App.exe'
   @'
@@ -122,10 +122,10 @@ db.close();
 '@ | node --input-type=module - $oldDb
   if($LASTEXITCODE){throw 'Installed upgrade did not retain the 3.1 profile'}
   $upgradedHash=(Get-FileHash $oldDb).Hash
-  Invoke-PrivateInstaller /x '3.2.0'
+  Invoke-PrivateInstaller /x '3.3.0'
   if((Get-FileHash $oldDb).Hash -ne $upgradedHash -or !(Test-Path -LiteralPath "$upgrade/data/lunverre.key")){throw 'Upgraded profile lost'}
   if((Test-Path -LiteralPath $menu) -or (Test-Path -LiteralPath "$base/Lunverre.exe") -or !(Test-Path -LiteralPath $db) -or (Get-FileHash $key).Hash -ne $before){throw 'Upgrade cleanup failed'}
-  $results=[ordered]@{isolated=$true;from='3.1.0';to='3.2.0';clean=$true;upgraded=$true;aliases=3;uninstalled=$true;keyRetained=$true;settingsAndAttachment=$true;nfaHistory=$true;sha256=(Get-FileHash $source).Hash}
+  $results=[ordered]@{isolated=$true;from='3.1.0';to='3.3.0';clean=$true;upgraded=$true;aliases=3;uninstalled=$true;keyRetained=$true;settingsAndAttachment=$true;nfaHistory=$true;sha256=(Get-FileHash $source).Hash}
   New-Item -ItemType Directory -Force build/validation | Out-Null
   $results | ConvertTo-Json | Set-Content 'build/validation/isolated-msi.json'
   $results | ConvertTo-Json -Compress

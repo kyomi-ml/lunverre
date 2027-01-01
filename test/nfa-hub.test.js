@@ -235,11 +235,16 @@ test('NFA · полный скан убирает проданный лот из
   };
   const r = await scanNfa(db, { baseUrl: 'https://nfa.test', fetchImpl, rates: { USD: 1 } });
   assert.equal(r.complete, true);
+  assert.equal(r.removed, 1);
   assert.equal(r.gone, 1);
-  const row = db.prepare("SELECT id,nfa FROM entries WHERE title LIKE '#72%'").get();
-  assert.ok(JSON.parse(row.nfa).__gone > 0);
+  assert.equal(db.prepare("SELECT count(*) n FROM entries WHERE title LIKE '#72%'").get().n, 0);
+  assert.equal(db.prepare('SELECT count(*) n FROM prices WHERE id=?').get(72).n, 0);
   assert.equal(page(db, { limit: 20 }, 'matches').total, 1);
   assert.equal(page(db, { limit: 20 }, 'matches').rows[0].title.startsWith('#71'), true);
+  // Повторный полный скан ничего не меняет и не накапливает старые лоты.
+  const again = await scanNfa(db, { baseUrl: 'https://nfa.test', fetchImpl, rates: { USD: 1 } });
+  assert.equal(again.removed, 0);
+  assert.equal(db.prepare('SELECT count(*) n FROM entries WHERE nfa IS NOT NULL').get().n, 1);
 });
 
 test('NFA · сеть недоступна, журнал и успешный результат не подменяют сбой', async (t) => {

@@ -154,7 +154,7 @@ export async function serve(dir, port = 0, options = {}) {
           .on('error', () => res.destroy())
           .pipe(res);
       }
-      if (p === '/api/health') return send({ ok: true, ready: true, appVersion: '3.2.0', apiVersion: 3, instanceId: instance });
+      if (p === '/api/health') return send({ ok: true, ready: true, appVersion: '3.3.0', apiVersion: 3, instanceId: instance });
       check(req.headers['x-lunverre'] === token, 'denied', 403);
       if (req.method === 'GET') {
         if (p === '/api/events') {

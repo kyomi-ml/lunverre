@@ -11,8 +11,8 @@ using System.Diagnostics;
 [assembly: AssemblyTitle("Lunverre")]
 [assembly: AssemblyProduct("Lunverre")]
 [assembly: AssemblyCompany("Lunverre")]
-[assembly: AssemblyVersion("3.2.0.0")]
-[assembly: AssemblyFileVersion("3.2.0.0")]
+[assembly: AssemblyVersion("3.3.0.0")]
+[assembly: AssemblyFileVersion("3.3.0.0")]
 
 internal static class Launcher
 {
@@ -106,7 +106,7 @@ internal static class Launcher
         using (var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("Payload"))
         using (var sha = SHA256.Create()) {
             string hash = BitConverter.ToString(sha.ComputeHash(stream)).Replace("-","");
-            AppDir = Path.Combine(Home,"app","3.2.0-"+hash.Substring(0,20));
+            AppDir = Path.Combine(Home,"app","3.3.0-"+hash.Substring(0,20));
             if(Complete(hash))return;
             stream.Position = 0;
             string temp = AppDir + "." + Guid.NewGuid().ToString("N");

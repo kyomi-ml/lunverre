@@ -275,7 +275,7 @@ export function Settings() {
           <img src="/mark.svg" alt="" width="44" />
           <div>
             <h2>Lunverre</h2>
-            <small>Windows · 3.2.0</small>
+            <small>Windows · 3.3.0</small>
           </div>
         </div>
         {pages.map(([s, I, name]) => (
@@ -413,7 +413,7 @@ export function System() {
             </div>
             <div className="row">
               <small>
-                SQLite · {data.imported ? '2.5.0 → 3.2.0' : '3.2.0'} ·{' '}
+                SQLite · {data.imported ? '2.5.0 → 3.3.0' : '3.3.0'} ·{' '}
                 {s.encrypted ? t('База зашифрована', 'Database encrypted') : t('Без шифрования', 'Unencrypted')} · {t('Вложения', 'Attachments')}{' '}
                 {size(s.fileBytes)}
               </small>

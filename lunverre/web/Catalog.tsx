@@ -19,6 +19,7 @@ import {
   RefreshCw,
   ShoppingCart,
   ExternalLink,
+  Copy,
 } from 'lucide-react';
 import { useApp, useData, Dialog, MiniLine, api } from './core';
 import { BuyDialog } from './Nfa';
@@ -209,6 +210,14 @@ export function Catalog({ section }: any) {
     if (key === 'compare') return toggle(x);
     const patch = key === 'watch' ? { watched: +!on } : { mark: on ? null : 'favorite' };
     if ((await run('entry', { ...x, ...patch })) && key === 'watch' && on) offer({ ...x, version: x.version + 1 });
+  }
+  async function copyLink(url: string, title: string) {
+    try {
+      await navigator.clipboard.writeText(url);
+      notify(t('Ссылка скопирована', 'Link copied') + ' · ' + title);
+    } catch {
+      notify(t('Не удалось скопировать ссылку', 'Could not copy the link'));
+    }
   }
   const money = (x: any) => (x == null ? '—' : x.toLocaleString(p.lang) + ' ₽');
   const floor = Math.min(...compare.filter((x: any) => x.price != null).map((x: any) => x.price));
@@ -438,6 +447,12 @@ export function Catalog({ section }: any) {
                     <span className="lotmeta">
                       {x.lot.gone && <span className="sold">{t('снят с продажи', 'no longer available')}</span>}
                       <b>{x.lot.usd != null ? '$' + x.lot.usd.toFixed(2) : '—'}</b>
+                      {x.lot.currency && (
+                        <span title={t('Валюта аккаунта', 'Account currency')}>
+                          {x.lot.currency}
+                          {x.lot.walletBalance != null ? ' ' + x.lot.walletBalance : ''}
+                        </span>
+                      )}
                       <span>{x.lot.rubPerUsd != null ? x.lot.rubPerUsd.toFixed(1) + ' ₽/$1' : '—'}</span>
                       {matches && preset.hotRubPerUsd != null && x.lot.rubPerUsd != null && x.lot.rubPerUsd <= preset.hotRubPerUsd && (
                         <span className="chip">{t('Очень выгодно', 'Below threshold')}</span>
@@ -509,6 +524,15 @@ export function Catalog({ section }: any) {
                   {x.lot && !x.lot.gone && (
                     <button title={t('Купить', 'Buy')} aria-label={t('Купить', 'Buy') + ' · ' + x.title} onClick={() => setBuy(x)}>
                       <ShoppingCart />
+                    </button>
+                  )}
+                  {x.lot && (
+                    <button
+                      title={t('Скопировать ссылку', 'Copy link')}
+                      aria-label={t('Скопировать ссылку', 'Copy link') + ' · ' + x.title}
+                      onClick={() => copyLink(x.lot.url, x.title)}
+                    >
+                      <Copy />
                     </button>
                   )}
                   {x.lot && (

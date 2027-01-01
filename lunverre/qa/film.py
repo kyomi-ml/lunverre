@@ -212,7 +212,7 @@ if "--proof" in sys.argv:
     cv.imwrite("build/proof.jpg", np.vstack([np.hstack(stills[i:i+4]) for i in range(0, 16, 4)]))
 else:
     score = sys.argv[1]
-    out = "dist/Lunverre-3.2.0-Preview.mp4"
+    out = "dist/Lunverre-3.3.0-Preview.mp4"
     proc = subprocess.Popen([os.environ.get("FFMPEG", "ffmpeg"), "-v", "error", "-y",
         "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", "1920x1080", "-r", str(fps), "-i", "-",
         "-i", score, "-map", "0:v:0", "-map", "1:a:0", "-c:v", "libx264", "-threads", "6",

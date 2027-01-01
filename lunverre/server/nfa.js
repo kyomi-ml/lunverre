@@ -360,12 +360,15 @@ export function applyNfaCatalog(db, accounts, { now = Date.now(), baseUrl = nfaB
   return { added, updated, unchanged };
 }
 
-// Полный обход не вернул лот: он куплен или снят с продажи. Не удаляем запись,
-// чтобы сохранить историю и заметки, но помечаем её и убираем из «Подходящих».
-export function markMissingNfa(db, seen, now = Date.now()) {
-  let gone = 0;
+// Каждый удачный обход заменяет каталог: лоты, которых нет в свежей выдаче
+// (куплены или сняты с продажи), удаляются из базы вместе с историей цен и событиями.
+export function pruneMissingNfa(db, seen) {
   const rows = db.prepare('SELECT id,nfa FROM entries WHERE nfa IS NOT NULL').all();
-  const update = db.prepare('UPDATE entries SET nfa=? WHERE id=?');
+  const delPrice = db.prepare('DELETE FROM prices WHERE id=?');
+  const delEvent = db.prepare('DELETE FROM events WHERE entity=?');
+  const delEntry = db.prepare('DELETE FROM entries WHERE id=?');
+  const delMap = db.prepare('DELETE FROM journal WHERE key=?');
+  let removed = 0;
   for (const row of rows) {
     let raw;
     try {
@@ -373,12 +376,14 @@ export function markMissingNfa(db, seen, now = Date.now()) {
     } catch {
       continue;
     }
-    if (!raw || seen.has(Number(raw.id)) || raw.__gone) continue;
-    raw.__gone = now;
-    update.run(JSON.stringify(raw), row.id);
-    gone += 1;
+    if (!raw || seen.has(Number(raw.id))) continue;
+    delPrice.run(row.id);
+    delEvent.run(row.id);
+    delEntry.run(row.id);
+    delMap.run('nfa:' + raw.id);
+    removed += 1;
   }
-  return gone;
+  return removed;
 }
 
 function normalizeRates(input) {
@@ -437,10 +442,15 @@ export async function scanNfa(db, { fetchImpl = fetch, baseUrl = nfaBaseUrl(), s
   const fetched = await fetchNfaCatalog({ baseUrl, fetchImpl, signal, log });
   signal?.throwIfAborted();
   const seen = new Set(fetched.accounts.map((a) => Number(a.id)));
+  // Скан — новая база каталога. Если получена почти вся заявленная выдача
+  // (страницы могли «плыть» на пару записей во время обхода), удаляем всё,
+  // чего в ней уже нет. При явно неполном обходе базу не чистим.
+  const fresh = Number(fetched.total) > 0 && fetched.accounts.length >= Math.ceil(fetched.total * 0.9);
+  const replace = fetched.complete || fresh;
   const summary = transaction(db, () => {
     const applied = applyNfaCatalog(db, fetched.accounts, { baseUrl });
-    const gone = fetched.complete ? markMissingNfa(db, seen, started) : 0;
-    return { ...applied, gone };
+    const removed = replace ? pruneMissingNfa(db, seen) : 0;
+    return { ...applied, gone: removed, removed };
   });
   const result = {
     at: Date.now(),
@@ -449,6 +459,8 @@ export async function scanNfa(db, { fetchImpl = fetch, baseUrl = nfaBaseUrl(), s
     updated: summary.updated,
     unchanged: summary.unchanged,
     gone: summary.gone,
+    removed: summary.removed,
+    replaced: replace,
     total: fetched.accounts.length,
     available: fetched.total,
     slices: fetched.slices,
